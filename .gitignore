@@ -1,0 +1,8 @@
+# USER ADDED FILES AND FOLDERS
+SPEC.md
+/user-secrets
+
+# PYTHON
+__pycache__/
+.pytest_cache/
+.venv/
