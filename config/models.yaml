@@ -1,0 +1,45 @@
+# Steps and guidance come from the diffusers Flux documentation; the model cards are gated.
+# Timings behind `seconds_per_step`: docs/zerogpu-notes.md
+
+default: flux1-schnell
+
+# Text encoders and VAE. The same files as in the gated FLUX.1 repos, without the gate.
+shared:
+  flux1:
+    repo: ostris/Flex.1-alpha
+    revision: 5dd0b1bc2a9421b891abcf7c9218993f696dd550
+
+models:
+  flux1-schnell:
+    name: FLUX.1 Schnell
+    family: flux1
+    licence: Apache-2.0
+    repo: city96/FLUX.1-schnell-gguf
+    file: flux1-schnell-Q8_0.gguf
+    revision: f495746ed9c5efcf4661f53ef05401dceadc17d2
+    steps: 4
+    guidance: 0.0
+    max_sequence_length: 256
+    seconds_per_step: 1.0
+    scheduler:
+      shift: 1.0
+      use_dynamic_shifting: false
+
+  flux1-dev:
+    name: FLUX.1 Dev
+    family: flux1
+    licence: Non-commercial
+    repo: city96/FLUX.1-dev-gguf
+    file: flux1-dev-Q8_0.gguf
+    revision: 3c60ac659f4b1f2ab3ca8bd4488272069b36a148
+    steps: 50
+    guidance: 3.5
+    max_sequence_length: 512
+    seconds_per_step: 1.0
+    scheduler:
+      shift: 3.0
+      use_dynamic_shifting: true
+      base_shift: 0.5
+      max_shift: 1.15
+      base_image_seq_len: 256
+      max_image_seq_len: 4096

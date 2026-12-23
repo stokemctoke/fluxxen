@@ -6,3 +6,6 @@ SPEC.md
 __pycache__/
 .pytest_cache/
 .venv/
+
+# GENERATED IMAGES
+/outputs/
