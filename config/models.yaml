@@ -33,6 +33,7 @@ models:
     max_steps: 12
     max_megapixels: 2.0
     guidance: 0.0
+    guidance_range: null  # Schnell ignores guidance
     max_sequence_length: 256
     seconds_per_step: 1.0
     scheduler:
@@ -53,6 +54,7 @@ models:
     max_steps: 60
     max_megapixels: 2.0
     guidance: 3.5
+    guidance_range: [1.0, 10.0]
     max_sequence_length: 512
     seconds_per_step: 1.0
     scheduler:

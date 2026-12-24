@@ -1,0 +1,14 @@
+{
+  "Cinematic": "{prompt}, cinematic film still, dramatic lighting, shallow depth of field, rich colour grading",
+  "Photographic": "{prompt}, professional photograph, natural light, sharp focus, realistic detail",
+  "Anime": "{prompt}, anime illustration, clean line work, expressive shading, vibrant colours",
+  "Comic book": "{prompt}, comic book art, bold ink outlines, halftone shading, dynamic composition",
+  "Line art": "{prompt}, black and white line art, clean ink lines, no shading, plain white background",
+  "Watercolour": "{prompt}, watercolour painting, soft washes of colour, visible paper texture, loose brushwork",
+  "Oil painting": "{prompt}, oil painting on canvas, thick visible brushstrokes, rich layered colour",
+  "3D render": "{prompt}, detailed 3D render, soft studio lighting, realistic materials, global illumination",
+  "Pixel art": "{prompt}, pixel art, limited colour palette, crisp square pixels, retro video game style",
+  "Cyberpunk": "{prompt}, cyberpunk style, neon lights in pink and cyan, rain-slicked surfaces, dark futuristic atmosphere",
+  "Fantasy art": "{prompt}, epic fantasy art, magical atmosphere, intricate detail, painterly lighting",
+  "Minimalist": "{prompt}, minimalist design, simple shapes, limited colours, plenty of empty space"
+}

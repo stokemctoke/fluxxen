@@ -20,6 +20,7 @@ from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
 from engine.models import BEST_PLAN, CONFIG, DEFAULT_MODEL, MODELS, SHARED, MemoryPlan
 from engine.presets import ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, QUALITIES, fit_size, steps_for
+from engine.styles import STYLES, apply_styles
 from ui import theme
 from ui.session import Session
 
@@ -42,7 +43,7 @@ def create(prompt, session=None, **changes):
     app.begin(session)
     values = dict(
         model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY,
-        custom_steps=None,
+        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None,
     )
     for _ in app.create(prompt, **values | changes, session=session):
         pass
@@ -213,7 +214,7 @@ def test_stop_button_leaves_a_message_for_the_gpu():
 def test_opening_an_older_image_survives_a_running_batch():
     session = create("one", count=2)
     app.begin(session)
-    job = app.create("two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, session)
+    job = app.create("two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None, session)
     next(job), next(job)
     old = session.items()[-1]
     session.open(old)
@@ -232,3 +233,52 @@ def test_neighbouring_batches_have_different_colours():
     colours = re.findall(r"nth-child\(\d+\) .thumbnail-item { border-color: (#\w+)", theme.batch_css(session))
     assert len(colours) == len(session.batches)
     assert all(a != b for a, b in zip(colours, colours[1:]))
+
+
+def test_every_style_keeps_the_prompt():
+    for name, template in STYLES.items():
+        assert template.count("{prompt}") == 1, name
+
+
+def test_styles_stack_in_file_order_and_are_saved():
+    session = create("a {cat}", styles=["Cyberpunk", "Cinematic"])
+    settings = session.shown()["settings"]
+    assert settings["prompt"] == "a {cat}"
+    assert settings["styles"] == ["Cinematic", "Cyberpunk"]
+    assert settings["final_prompt"] == apply_styles("a {cat}", ["Cinematic", "Cyberpunk"])
+    assert settings["final_prompt"].startswith("a {cat}, cinematic")
+    assert "cyberpunk style" in settings["final_prompt"]
+
+
+def test_the_model_gets_the_final_prompt():
+    assert request(styles=("Anime",)).final_prompt == apply_styles("a cat", ["Anime"])
+
+
+def test_fixed_seed_is_used():
+    session = create("a cat", random_seed=False, seed=42, count=2)
+    assert [item["settings"]["seed"] for item in session.items()] == [42, 43]
+
+
+@pytest.mark.parametrize("model, asked, used", [("flux1-dev", 5, 5), ("flux1-dev", 99, 10), ("flux1-dev", None, 3.5), ("flux1-schnell", 5, 0)])
+def test_guidance_suits_the_model(model, asked, used):
+    session = create("a cat", model_key=model, guidance=asked)
+    assert session.shown()["settings"]["guidance"] == used
+
+
+@pytest.mark.parametrize(
+    "choices",
+    [
+        dict(model_key="flux1-dev", aspect="Portrait 2:3", quality="Quality", styles=["Anime"], guidance=6.0, count=3),
+        dict(model_key="flux1-dev", aspect=CUSTOM, width=640, height=960, quality=CUSTOM, custom_steps=33),
+        dict(model_key="flux1-schnell"),
+    ],
+)
+def test_reuse_settings_makes_the_same_image(choices):
+    session = create("a cat", **choices)
+    original = session.items()[-1]
+    session.open(original)
+    values = [v.get("value") if isinstance(v, dict) else v for v in app.reuse_settings(session)]
+    app.begin(session)
+    list(app.create(*values, session))
+    app.finish(session)
+    assert session.shown()["settings"] == original["settings"]

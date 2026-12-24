@@ -18,9 +18,10 @@ from engine.metadata import describe, save_png
 from engine.models import DEFAULT_MODEL, MODELS
 from engine.pipeline_manager import PipelineManager
 from engine.presets import (
-    ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, MAX_IMAGES, MIN_SIDE, MULTIPLE, QUALITIES, size_for,
-    steps_for,
+    ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, MAX_IMAGES, MIN_SIDE, MULTIPLE, QUALITIES, guidance_for,
+    size_for, steps_for,
 )
+from engine.styles import STYLES, apply_styles, in_order
 from ui import theme
 from ui.session import Session
 
@@ -48,7 +49,9 @@ def make_image(request, stop_file):
         raise
 
 
-def create(prompt, model_key, aspect, width, height, count, quality, custom_steps, session):
+def create(
+    prompt, model_key, aspect, width, height, count, quality, custom_steps, styles, random_seed, seed, guidance, session
+):
     """Make a batch of images one at a time, updating the page after each."""
     prompt = (prompt or "").strip()
     if not prompt:
@@ -63,9 +66,10 @@ def create(prompt, model_key, aspect, width, height, count, quality, custom_step
         width=size[0],
         height=size[1],
         steps=steps_for(model, quality, custom_steps),
-        guidance=model.guidance,
-        seed=random.randint(0, MAX_SEED),
+        guidance=guidance_for(model, guidance),
+        seed=random.randint(0, MAX_SEED) if random_seed or seed is None else int(seed),
         count=count,
+        styles=in_order(styles),
     ).each()
     stop_file = runtime.stop_file(session.job)
     batch = session.start(count, size, f"{model.name} {plan.copy}")
@@ -116,7 +120,7 @@ def render(session):
         ),
         session.status or describe_view(batch, shown),
         gr.update(visible=bool(shown) and batch.slots > 1),
-        gr.update(visible=bool(shown)),
+        *[gr.update(visible=bool(shown))] * 3,
         gr.update(value=shown and shown["path"], visible=bool(shown)),
         gr.update(value=[(item["path"], None) for item in items], visible=bool(items), selected_index=None),
         theme.batch_css(session),
@@ -156,9 +160,43 @@ def describe_setup(model_key, aspect, width, height, quality, custom_steps):
     return note, gr.update(visible=aspect == CUSTOM), gr.update(visible=quality == CUSTOM)
 
 
-def steps_range(model_key):
+def model_controls(model_key, steps=None, guidance=None):
+    """The steps and guidance sliders for a model, at its own defaults unless told otherwise."""
     model = MODELS[model_key]
-    return gr.update(maximum=model.max_steps, value=model.steps[DEFAULT_QUALITY])
+    if model.guidance_range is None:
+        guidance_slider = gr.update(visible=False)
+    else:
+        low, high = model.guidance_range
+        guidance_slider = gr.update(
+            minimum=low, maximum=high, value=model.guidance if guidance is None else guidance, visible=True
+        )
+    return gr.update(maximum=model.max_steps, value=steps or model.steps[DEFAULT_QUALITY]), guidance_slider
+
+
+def preview_prompt(prompt, styles):
+    prompt = (prompt or "").strip()
+    return gr.update(value=apply_styles(prompt, styles) if prompt else "", visible=bool(styles))
+
+
+def use_seed(session):
+    """Fix the seed to the open image's."""
+    gr.Info("Seed copied to Advanced.")
+    return False, gr.update(value=session.shown()["settings"]["seed"], visible=True)
+
+
+def reuse_settings(session):
+    """Every control as it was for the open image, in the order of `controls`."""
+    settings = session.shown()["settings"]
+    model = MODELS[settings["model"]]
+    size = (settings["width"], settings["height"])
+    aspect = next((name for name, preset in ASPECTS.items() if preset == size), CUSTOM)
+    quality = next((name for name, steps in model.steps.items() if steps == settings["steps"]), CUSTOM)
+    steps_slider, guidance_slider = model_controls(model.key, settings["steps"], settings["guidance"])
+    gr.Info("Settings restored. Generate will make this image again.")
+    return (
+        settings["prompt"], model.key, aspect, *size, 1, quality, steps_slider, settings["styles"],
+        False, gr.update(value=settings["seed"], visible=True), guidance_slider,
+    )
 
 
 def forget(session):
@@ -221,6 +259,18 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
         setup_note = gr.Markdown(
             describe_setup(DEFAULT_MODEL, DEFAULT_ASPECT, None, None, DEFAULT_QUALITY, None)[0], elem_id="setup-note"
         )
+    with gr.Accordion("Styles", open=False, elem_id="styles-panel"):
+        styles = gr.CheckboxGroup(list(STYLES), show_label=False, label="Styles", container=False, elem_id="styles")
+        final_prompt = gr.Textbox(
+            label="Final prompt", interactive=False, visible=False, lines=2, max_lines=6, elem_id="final-prompt"
+        )
+    with gr.Accordion("Advanced", open=False, elem_id="advanced"):
+        random_seed = gr.Checkbox(True, label="Random seed", info="Untick to repeat an image or compare settings")
+        seed = gr.Number(0, label="Seed", precision=0, minimum=0, maximum=MAX_SEED, visible=False, elem_id="seed")
+        guidance = gr.Slider(
+            1, 10, value=3.5, step=0.1, label="Guidance", info="How closely to follow the prompt. Dev only.",
+            visible=MODELS[DEFAULT_MODEL].guidance_range is not None, elem_id="guidance",
+        )
     with gr.Column(elem_id="stage"):
         result = gr.Image(
             type="filepath", format="png", interactive=False, show_label=False, label="Result", buttons=[],
@@ -230,22 +280,27 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
             label="Batch", show_label=False, format="png", columns=2, object_fit="contain", allow_preview=False,
             interactive=False, visible=False, buttons=[], elem_id="batch",
         )
-        with gr.Row():
-            info = gr.Markdown(elem_id="info")
+        info = gr.Markdown(elem_id="info")
+        with gr.Row(elem_id="actions"):
             back = gr.Button("Back to batch", size="sm", visible=False, elem_id="back")
             full_size = gr.Button("Full size", size="sm", visible=False, elem_id="full-size")
+            seed_button = gr.Button("Use seed", size="sm", visible=False, elem_id="use-seed")
+            reuse = gr.Button("Reuse settings", size="sm", visible=False, elem_id="reuse")
             download = gr.DownloadButton("Download", size="sm", visible=False, elem_id="download")
     strip = gr.Gallery(
         label="History", show_label=False, format="png", columns=8, fit_columns=False, height="auto", object_fit="cover", allow_preview=False,
         interactive=False, visible=False, buttons=[], elem_id="history",
     )
 
-    view = [result, grid, info, back, full_size, download, strip, batch_style]
+    view = [result, grid, info, back, full_size, seed_button, reuse, download, strip, batch_style]
+    controls = [
+        prompt, model, aspect, width, height, count, quality, custom_steps, styles, random_seed, seed, guidance,
+    ]
     buttons = [generate_button, stop_button]
     quick = {"show_progress": "hidden", "api_visibility": "private"}
 
     creating = generate_button.click(begin, session, [*buttons, session], queue=False, **quick).then(
-        create, [prompt, model, aspect, width, height, count, quality, custom_steps, session], view, **quick,
+        create, [*controls, session], view, **quick,
         # Workers are separate on ZeroGPU; elsewhere everyone shares one GPU.
         concurrency_limit=4 if runtime.ON_ZEROGPU else 1,
     )
@@ -257,7 +312,12 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
         [control.change for control in sizing], describe_setup, sizing, [setup_note, custom_size, custom_steps],
         queue=False, **quick,
     )
-    model.change(steps_range, model, custom_steps, queue=False, **quick)
+    # `input` is only the visitor's own choice, so that Reuse settings isn't overwritten by the defaults.
+    model.input(model_controls, model, [custom_steps, guidance], queue=False, **quick)
+    gr.on([prompt.change, styles.change], preview_prompt, [prompt, styles], final_prompt, trigger_mode="always_last", queue=False, **quick)
+    random_seed.change(lambda on: gr.update(visible=not on), random_seed, seed, queue=False, **quick)
+    seed_button.click(use_seed, session, [random_seed, seed], queue=False, **quick)
+    reuse.click(reuse_settings, session, controls, queue=False, **quick)
     grid.select(open_from_grid, session, view, queue=False, **quick)
     strip.select(open_from_history, session, view, queue=False, **quick)
     back.click(back_to_batch, session, view, queue=False, **quick)

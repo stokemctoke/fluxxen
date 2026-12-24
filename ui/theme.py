@@ -79,11 +79,20 @@ css = f"""
 #fluxxen-full {{ position: fixed; inset: 0; z-index: 9999; overflow: auto; display: flex; background: {BACKGROUND}; }}
 #fluxxen-full img {{ margin: auto; max-width: none; flex: none; cursor: zoom-out; }}
 #setup input[type=radio]:checked {{ background-color: {ACCENT_2} !important; border-color: {ACCENT_2} !important; }}
-#setup input[type=number], #steps input[type=number] {{ background: {BACKGROUND}; }}
+#setup input[type=number], #advanced input[type=number], #final-prompt textarea {{ background: {BACKGROUND}; }}
 #setup-note p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {WARNING}; }}
 #info {{ align-self: center; }}
 #info p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {MUTED}; }}
-#download, #back, #full-size {{ flex-grow: 0; }}
+#actions {{ gap: 8px; flex-wrap: wrap; }}
+#actions:not(:has(button)) {{ display: none; }}
+#actions button {{ flex: 0 1 auto; min-width: 110px; }}
+/* Styles look like chips. The real checkboxes stay in place for keyboards and screen readers. */
+#styles label {{ border: 1px solid #4A4A4A; border-radius: 999px; padding: 6px 14px; background: {BACKGROUND}; cursor: pointer; }}
+#styles label:hover {{ border-color: {MUTED}; }}
+#styles label:has(input:checked) {{ border-color: {ACCENT_2}; color: {ACCENT_2}; }}
+#styles label:has(input:focus-visible) {{ outline: 2px solid {ACCENT}; outline-offset: 2px; }}
+#styles label input {{ position: absolute; opacity: 0; }}
+#styles label span {{ margin: 0; }}
 :focus-visible {{ outline: 2px solid {ACCENT} !important; outline-offset: 2px; }}
 """
 

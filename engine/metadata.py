@@ -15,7 +15,8 @@ def describe(request, copy):
     model = MODELS[request.model]
     return {
         "prompt": request.prompt,
-        "final_prompt": request.prompt,
+        "final_prompt": request.final_prompt,
+        "styles": list(request.styles),
         "model": request.model,
         "copy": copy,
         "model_file": f"{model.repo}/{model.files[copy]}@{model.revision}",

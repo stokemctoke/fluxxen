@@ -21,6 +21,7 @@ class Model:
     max_steps: int  # for custom quality
     max_megapixels: float
     guidance: float
+    guidance_range: list | None  # None if the model has no guidance setting
     max_sequence_length: int
     seconds_per_step: float
     scheduler: dict

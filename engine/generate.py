@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from .models import MODELS
+from .styles import apply_styles
 
 MAX_SEED = 2**32 - 1
 
@@ -23,6 +24,12 @@ class GenerationRequest:
     guidance: float
     seed: int
     count: int = 1
+    styles: tuple = ()
+
+    @property
+    def final_prompt(self):
+        """What the model is given."""
+        return apply_styles(self.prompt, self.styles)
 
     def each(self):
         """One request per image, each with its own seed, so any image can be made again on its own."""
@@ -58,7 +65,7 @@ def generate(request, manager, stop_file=None):
             check()
             pipe = manager.ensure(request.model)
             return pipe(
-                request.prompt,
+                request.final_prompt,
                 width=request.width,
                 height=request.height,
                 num_inference_steps=request.steps,
@@ -78,7 +85,7 @@ def generate(request, manager, stop_file=None):
 def generate_placeholder(request):
     """Stand-in image for dry-run mode. The colour follows the seed."""
     image = Image.new("HSV", (request.width, request.height), (request.seed % 256, 110, 90)).convert("RGB")
-    text = f"DRY RUN\n\n{request.prompt[:60]}\nseed {request.seed}"
+    text = f"DRY RUN\n\n{request.final_prompt[:60]}\nseed {request.seed}"
     ImageDraw.Draw(image).multiline_text(
         (request.width / 2, request.height / 2), text, fill="#F4F6F8", anchor="mm", align="center", font_size=32
     )

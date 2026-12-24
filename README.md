@@ -28,7 +28,7 @@ Schnell is the default. Dev is in the Setup panel.
 | M0. Test model switching on Hugging Face ZeroGPU | Done: load both models together as Q8 copies |
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
-| M3. Styles and advanced settings | Not started |
+| M3. Styles and advanced settings | Built and tested in dry-run mode, not yet run on a GPU |
 | M4. LoRAs | Not started |
 | M5. Prompt helper | Not started |
 | M6. Local and rented GPU release | Not started |
@@ -45,6 +45,10 @@ Schnell is the default. Dev is in the Setup panel.
   - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev.
     Custom lets you choose up to 12 for Schnell and 60 for Dev.
   - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
+- **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see
+  the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
+- **Advanced** has the seed, for repeating an image, and guidance, which only Dev uses.
+- **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
   [ui/theme.py](ui/theme.py).
 - **Full size** shows the open image at its real size. Otherwise images shrink to fit the window.

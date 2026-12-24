@@ -43,6 +43,14 @@ def steps_for(model, quality, custom_steps):
     return min(max(int(custom_steps or 1), 1), model.max_steps)
 
 
+def guidance_for(model, guidance):
+    """The chosen guidance, or the model's own if it has no such setting."""
+    if model.guidance_range is None or guidance is None:
+        return model.guidance
+    low, high = model.guidance_range
+    return min(max(float(guidance), low), high)
+
+
 def size_for(aspect, width, height, max_megapixels):
     """The size for a preset, or for the width and height typed under Custom."""
     if aspect != CUSTOM:
