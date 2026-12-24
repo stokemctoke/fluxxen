@@ -25,7 +25,7 @@ Schnell is the default, and the only model in the app so far. Dev arrives with t
 | Milestone | Status |
 |---|---|
 | M0. Test model switching on Hugging Face ZeroGPU | Done: load both models together as Q8 copies |
-| M1. Minimal app: prompt, Generate, image, history | Works on a rented RTX 5090, not yet run as a Hugging Face Space |
+| M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Not started |
 | M3. Styles and advanced settings | Not started |
 | M4. LoRAs | Not started |
@@ -92,6 +92,9 @@ To avoid the public link, leave out `--share`. Then run Vast.ai's SSH command **
 `-L 7860:127.0.0.1:7860` added to the end, and open http://127.0.0.1:7860.
 
 ## Hugging Face Space
+
+Runs on ZeroGPU with the Q8 copy in normal mode. An image took between 6 and 24 seconds, with the first run
+the slowest. That includes waiting for a GPU, so it varies.
 
 Never accept the "Update Gradio" prompt. It changes `sdk_version`, which must match `requirements.txt`.
 

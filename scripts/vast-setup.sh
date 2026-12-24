@@ -12,7 +12,7 @@ mkdir -p /workspace && cd /workspace
 curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 
-[ -d fluxxen ] || git clone -b build/m1-minimal-app https://github.com/stokemctoke/fluxxen
+[ -d fluxxen ] || git clone https://github.com/stokemctoke/fluxxen
 cd fluxxen
 [ -d .venv ] || uv venv --python 3.12
 
