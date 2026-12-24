@@ -11,6 +11,7 @@ os.environ["FLUXXEN_DRY_RUN"] = "1"
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
+from PIL import Image
 
 import app
 import launch
@@ -18,6 +19,7 @@ import runtime
 from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
 from engine.models import BEST_PLAN, CONFIG, DEFAULT_MODEL, MODELS, SHARED, MemoryPlan
+from engine.presets import ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, QUALITIES, fit_size
 
 
 @pytest.fixture(autouse=True)
@@ -32,11 +34,19 @@ def request(**changes):
     return GenerationRequest(**values | changes)
 
 
+def create(prompt, history=(), **changes):
+    values = dict(
+        model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY
+    )
+    return app.create(prompt, **values | changes, history=list(history), job="test")
+
+
 def test_every_model_has_its_config():
     assert DEFAULT_MODEL in MODELS
     for key, model in MODELS.items():
         assert (CONFIG / "transformers" / key / "config.json").is_file()
         assert model.family in SHARED
+        assert set(model.steps) == set(QUALITIES)
         assert set(model.files) == {"Q8", "Q6", "Q5"}
 
 
@@ -47,7 +57,7 @@ def test_gradio_is_pinned_to_one_version():
 
 
 def test_image_carries_its_settings():
-    *_, last = app.create("  un café 猫 ", [])
+    *_, last = create("  un café 猫 ")
     path, info, _, history, _ = last
     settings = read_png(path)
     assert settings["prompt"] == "un café 猫"
@@ -57,18 +67,18 @@ def test_image_carries_its_settings():
 
 
 def test_history_is_newest_first():
-    *_, first = app.create("one", [])
-    *_, second = app.create("two", first[3])
+    *_, first = create("one")
+    *_, second = create("two", first[3])
     assert [item["settings"]["prompt"] for item in second[3]] == ["two", "one"]
 
 
 def test_empty_prompt_makes_nothing(outputs):
-    list(app.create("   ", []))
+    list(create("   "))
     assert not list(outputs.iterdir())
 
 
 def test_each_image_has_its_own_seed():
-    assert request(seed=MAX_SEED, count=2).seeds() == [MAX_SEED, 0]
+    assert [one.seed for one in request(seed=MAX_SEED, count=2).each()] == [MAX_SEED, 0]
 
 
 def test_default_gpu_reservation_is_short():
@@ -76,7 +86,7 @@ def test_default_gpu_reservation_is_short():
 
 
 def test_visitor_images_are_removed_only_on_a_space(monkeypatch):
-    *_, last = app.create("one", [])
+    *_, last = create("one")
     path = Path(last[0])
     app.forget(last[3])
     assert path.exists()
@@ -134,3 +144,44 @@ def test_zerogpu_always_uses_the_best_copy(monkeypatch):
     monkeypatch.setattr(runtime, "ON_ZEROGPU", True)
     monkeypatch.setenv("FLUXXEN_COPY", "Q5")
     assert runtime.memory_plan() == BEST_PLAN
+
+
+def test_shapes_suit_every_model():
+    for model in MODELS.values():
+        for size in ASPECTS.values():
+            assert fit_size(*size, model.max_megapixels) == size
+
+
+@pytest.mark.parametrize("size", [(1, 1), (1000, 1000), (5000, 5000), (100000, 300), (300, 100000), (1456, 1441)])
+def test_custom_sizes_are_made_to_fit(size):
+    width, height = fit_size(*size, 2.0)
+    assert width % 16 == height % 16 == 0
+    assert min(width, height) >= 256
+    assert width * height <= 2 * 1024**2
+
+
+def test_setup_choices_reach_the_image():
+    *_, last = create("a cat", model_key="flux1-dev", aspect=CUSTOM, width=700, height=1000, quality="Quality", count=3)
+    items = last[3]
+    assert len(items) == 3
+    assert [item["settings"]["seed"] for item in reversed(items)] == [
+        (items[-1]["settings"]["seed"] + i) % (MAX_SEED + 1) for i in range(3)
+    ]
+    settings = read_png(items[0]["path"])
+    assert (settings["model"], settings["steps"], settings["guidance"]) == ("flux1-dev", 50, 3.5)
+    with Image.open(items[0]["path"]) as image:
+        assert image.size == (settings["width"], settings["height"]) == fit_size(700, 1000, 2.0)
+
+
+def test_stop_ends_the_batch(monkeypatch):
+    images = iter([app.generate_placeholder(request()), None])
+    monkeypatch.setattr(app, "make_image", lambda *args: next(images))
+    updates = list(create("a cat", count=4))
+    assert len(updates[-2][3]) == 1  # the finished image is kept
+
+
+def test_stop_button_leaves_a_message_for_the_gpu():
+    *_, job = app.begin()
+    assert not runtime.stop_file(job).exists()
+    app.stop(job)
+    assert runtime.stop_file(job).exists()

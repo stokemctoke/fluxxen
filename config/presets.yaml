@@ -1,0 +1,12 @@
+# Image shapes, about one megapixel each. Both sides must be multiples of 16.
+aspects:
+  "Square 1:1": [1024, 1024]
+  "Portrait 2:3": [832, 1248]
+  "Portrait 9:16": [768, 1360]
+  "Landscape 3:2": [1248, 832]
+  "Landscape 16:9": [1360, 768]
+
+# The number of steps for each quality is set per model, in models.yaml.
+qualities: [Speed, Balanced, Quality]
+default_quality: Balanced
+max_images: 4

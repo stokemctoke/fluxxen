@@ -1,67 +1,112 @@
 """Loads the models and picks which one the pipeline uses."""
 
+import gc
+from threading import RLock
+
 from .models import CONFIG, MODELS, SHARED
 
 
 class PipelineManager:
-    """Holds one pipeline and every requested transformer of the same family.
+    """One pipeline, whose text encoders and VAE are shared by every model of the family.
 
-    Everything is loaded once, at startup: ZeroGPU workers are copies of this process, so a
-    model loaded later would not reach the workers that are already running.
+    With `keep_all`, every model is loaded at startup and stays loaded. ZeroGPU needs this: its
+    workers are copies of this process, so a model loaded later would not reach the workers that
+    are already running. Elsewhere only one model is held at a time, and switching replaces it.
     """
 
-    def __init__(self, keys, copy="Q8", low_vram=False):
-        self.keys = list(keys)
+    def __init__(self, copy="Q8", low_vram=False, keep_all=False):
         self.copy = copy
         self.low_vram = low_vram
+        self.keep_all = keep_all
         self.pipe = None
         self.transformers = {}
-        self.schedulers = {}
+        # Off ZeroGPU everyone shares this pipeline, so only one thread may use it at a time.
+        self.lock = RLock()
 
-    def load(self):
+    def load(self, default):
+        """Load the default model, and with `keep_all` the others too."""
         import torch
-        from diffusers import (
-            FlowMatchEulerDiscreteScheduler,
-            FluxPipeline,
-            FluxTransformer2DModel,
-            GGUFQuantizationConfig,
-        )
-        from huggingface_hub import hf_hub_download
+        from diffusers import FluxPipeline
 
-        for key in self.keys:
-            model = MODELS[key]
-            print(f"Loading {model.name} {self.copy}. The first time, this is a large download.", flush=True)
-            self.transformers[key] = FluxTransformer2DModel.from_single_file(
-                hf_hub_download(model.repo, model.files[self.copy], revision=model.revision),
-                config=str(CONFIG / "transformers" / key),
-                quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16),
-                dtype=torch.bfloat16,
-            )
-            self.schedulers[key] = FlowMatchEulerDiscreteScheduler(**model.scheduler)
+        for key in [default, *(k for k in MODELS if k != default)] if self.keep_all else [default]:
+            self.transformers[key] = self._load_transformer(key, self._download(key))
 
-        shared = SHARED[MODELS[self.keys[0]].family]
+        shared = SHARED[MODELS[default].family]
         print("Loading text encoders. The first time, this downloads about 10 GB.", flush=True)
         self.pipe = FluxPipeline.from_pretrained(
             shared["repo"],
             revision=shared["revision"],
-            transformer=self.transformers[self.keys[0]],
+            transformer=self.transformers[default],
             dtype=torch.bfloat16,
         )
         self.pipe.set_progress_bar_config(disable=True)
+        if not self.low_vram:
+            self.pipe.to("cuda")
+        self._place()
+
+    def is_loaded(self, key):
+        return key in self.transformers
+
+    def ensure(self, key):
+        """Return the pipeline, set up for `key`. Loads the model if it isn't loaded."""
+        with self.lock:
+            if not self.is_loaded(key):
+                self._replace_with(key)
+            if self.pipe.transformer is not self.transformers[key]:
+                self.pipe.register_modules(transformer=self.transformers[key])
+                self._place()
+            self.pipe.scheduler = self._scheduler(key)
+            return self.pipe
+
+    def release(self):
+        """After an interrupted image, move offloaded parts back off the GPU."""
         if self.low_vram:
-            self.pipe.enable_model_cpu_offload()
+            self.pipe.maybe_free_model_hooks()
+
+    def _replace_with(self, key):
+        if self.keep_all:
+            raise ValueError(f"{key} was not loaded at startup")
+        path = self._download(key)  # first, so that a failed download leaves the old model working
+        if self.low_vram:
+            self.pipe.remove_all_hooks()
+        self.pipe.register_modules(transformer=None)
+        self.transformers.clear()
+        self._free_memory()
+        self.transformers[key] = self._load_transformer(key, path)
+
+    def _place(self):
+        """Put the models where this memory mode wants them."""
+        if self.low_vram:
+            self.pipe.enable_model_cpu_offload()  # hooks belong to one transformer, so redo them each time
         else:
             for transformer in self.transformers.values():
                 transformer.to("cuda")
-            self.pipe.to("cuda")
 
-    def ensure(self, key):
-        """Return the pipeline, set up for `key`."""
-        if key not in self.transformers:
-            raise ValueError(f"{key} is not loaded")
-        if self.pipe.transformer is not self.transformers[key]:
-            self.pipe.register_modules(transformer=self.transformers[key])
-            if self.low_vram:
-                self.pipe.enable_model_cpu_offload()  # its hooks belong to the previous transformer
-        self.pipe.scheduler = self.schedulers[key]
-        return self.pipe
+    def _free_memory(self):
+        import torch
+
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    def _download(self, key):
+        from huggingface_hub import hf_hub_download
+
+        model = MODELS[key]
+        print(f"Loading {model.name} {self.copy}. The first time, this is a large download.", flush=True)
+        return hf_hub_download(model.repo, model.files[self.copy], revision=model.revision)
+
+    def _load_transformer(self, key, path):
+        import torch
+        from diffusers import FluxTransformer2DModel, GGUFQuantizationConfig
+
+        return FluxTransformer2DModel.from_single_file(
+            path,
+            config=str(CONFIG / "transformers" / key),
+            quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16),
+            dtype=torch.bfloat16,
+        )
+
+    def _scheduler(self, key):
+        from diffusers import FlowMatchEulerDiscreteScheduler
+
+        return FlowMatchEulerDiscreteScheduler(**MODELS[key].scheduler)

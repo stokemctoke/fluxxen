@@ -62,6 +62,14 @@ def memory_plan():
     return plan
 
 
+_stops = Path(tempfile.mkdtemp(prefix="fluxxen-stop-"))
+
+
+def stop_file(job):
+    """Creating this file tells the GPU to give up on a job. See `generate`."""
+    return _stops / job
+
+
 _space_outputs = None
 
 

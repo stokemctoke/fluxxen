@@ -8,6 +8,7 @@ TEXT = "#F4F6F8"
 MUTED = "#9CA3AF"
 ACCENT = "#FFFF00"
 ACCENT_2 = "#00FFFF"
+WARNING = "#FAA307"
 
 theme = gr.themes.Base(
     font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"],
@@ -46,6 +47,9 @@ css = f"""
   text-transform: uppercase; min-height: 100%; }}
 #result {{ min-height: 320px; }}
 #result img {{ max-height: 58vh; object-fit: contain; }}
+#setup input[type=radio]:checked {{ background-color: {ACCENT_2} !important; border-color: {ACCENT_2} !important; }}
+#setup input[type=number] {{ background: {BACKGROUND}; }}
+#setup-note p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {WARNING}; }}
 #info {{ align-self: center; }}
 #info p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {MUTED}; }}
 #download {{ flex-grow: 0; }}

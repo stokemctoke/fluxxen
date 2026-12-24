@@ -10,6 +10,7 @@ app_file: app.py
 startup_duration_timeout: 1h
 models:
   - city96/FLUX.1-schnell-gguf
+  - city96/FLUX.1-dev-gguf
   - ostris/Flex.1-alpha
 ---
 
@@ -20,13 +21,13 @@ A Fooocus inspired clean and minimalist UI for the Flux series of models.
 ## IN PROGRESS
 
 The first aim of the project is to get T2I working with the original Flux 1 Dev and Schnell models.
-Schnell is the default, and the only model in the app so far. Dev arrives with the Setup panel (M2).
+Schnell is the default. Dev is in the Setup panel.
 
 | Milestone | Status |
 |---|---|
 | M0. Test model switching on Hugging Face ZeroGPU | Done: load both models together as Q8 copies |
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
-| M2. Setup panel: models, aspect ratios, image count, quality | Not started |
+| M2. Setup panel: models, aspect ratios, image count, quality | Built and tested in dry-run mode, not yet run on a GPU |
 | M3. Styles and advanced settings | Not started |
 | M4. LoRAs | Not started |
 | M5. Prompt helper | Not started |
@@ -37,7 +38,12 @@ Schnell is the default, and the only model in the app so far. Dev arrives with t
 - Type a prompt and press **Enter** or **Generate**. **Shift+Enter** adds a new line.
 - Each image shows its seed, model and time. Click a thumbnail to bring back an earlier one.
 - **Download** gives you a PNG with its settings stored inside.
-- **Stop** gives you the page back straight away. The GPU still finishes the image it was working on.
+- **Stop** ends the job after the step it is on. In a batch, images that are already finished are kept.
+- **Setup** opens the main choices:
+  - **Model:** Schnell (fast) or Dev (slower, non-commercial licence).
+  - **Shape:** square, portrait, landscape, or a custom size up to 2 megapixels.
+  - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev.
+  - **Images:** 1 to 4. They appear one at a time, each with its own seed.
 
 ## Run it locally
 
@@ -69,6 +75,9 @@ Images are saved in `outputs/`, in a folder for each day.
 
 Times are for one 1024×1024 Schnell image. Low-memory mode keeps the models in normal memory (RAM) and moves
 each part to the GPU when it is needed. Q6 also runs on the 3060, but its 11.3 GiB peak leaves little room.
+
+Outside ZeroGPU, one model is loaded at a time. The first image after switching takes longer, and the first
+use of Dev downloads it (about 13 GB for Q8). Larger custom sizes also need more memory than the table shows.
 
 ## Run it on Vast.ai
 

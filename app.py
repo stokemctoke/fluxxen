@@ -14,59 +14,84 @@ from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds, gener
 from engine.metadata import describe, save_png
 from engine.models import DEFAULT_MODEL, MODELS
 from engine.pipeline_manager import PipelineManager
+from engine.presets import (
+    ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, MAX_IMAGES, MIN_SIDE, MULTIPLE, QUALITIES, size_for,
+)
 from ui import theme
-
-SIZE = 1024
 
 plan = runtime.memory_plan()
 manager = None
 if not runtime.DRY_RUN:
-    manager = PipelineManager([DEFAULT_MODEL], copy=plan.copy, low_vram=plan.low_vram)
-    manager.load()
+    manager = PipelineManager(copy=plan.copy, low_vram=plan.low_vram, keep_all=runtime.ON_ZEROGPU)
+    manager.load(DEFAULT_MODEL)
 
 
 @runtime.gpu(duration=estimate_seconds)
-def generate_on_gpu(request):
-    return generate(request, manager)
+def generate_on_gpu(request, stop_file):
+    return generate(request, manager, stop_file)
 
 
-def create(prompt, history):
-    """Make images, save them and add them to the session's history, newest first."""
+def make_image(request, stop_file):
+    if runtime.DRY_RUN:
+        time.sleep(1)
+        return generate_placeholder(request)
+    try:
+        return generate_on_gpu(request, stop_file)
+    except Exception as error:
+        if "OutOfMemory" in type(error).__name__:
+            raise gr.Error("The GPU ran out of memory. Try a smaller image.") from error
+        raise
+
+
+def create(prompt, model_key, aspect, width, height, count, quality, history, job):
+    """Make images one at a time, adding each to the session's history, newest first."""
     prompt = (prompt or "").strip()
     if not prompt:
         gr.Warning("Type a prompt first.")
         yield gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
         return
 
-    model = MODELS[DEFAULT_MODEL]
-    request = GenerationRequest(
+    model = MODELS[model_key]
+    width, height = size_for(aspect, width, height, model.max_megapixels)
+    batch = GenerationRequest(
         prompt=prompt,
         model=model.key,
-        width=SIZE,
-        height=SIZE,
-        steps=model.steps,
+        width=width,
+        height=height,
+        steps=model.steps[quality],
         guidance=model.guidance,
         seed=random.randint(0, MAX_SEED),
+        count=count,
     )
-    yield gr.skip(), f"Creating with {model.name}…", gr.skip(), gr.skip(), gr.skip()
+    stop_file = str(runtime.stop_file(job))
 
-    started = time.perf_counter()
-    if runtime.DRY_RUN:
-        time.sleep(1)
-        images = generate_placeholder(request)
-    else:
-        images = generate_on_gpu(request)
-    seconds = time.perf_counter() - started
+    if manager and not manager.is_loaded(model.key):
+        yield gr.skip(), f"Loading {model.name}. The first time, this is a large download…", gr.skip(), gr.skip(), gr.skip()
+        manager.ensure(model.key)  # here, so that the image's time doesn't include it
 
-    items = []
-    for image, seed in zip(images, request.seeds()):
-        settings = describe(request, seed, plan.copy)
-        name = f"{datetime.now():%H%M%S}-{seed}-{uuid4().hex[:6]}.png"
-        path = runtime.outputs_dir() / name
+    for number, request in enumerate(batch.each(), start=1):
+        progress = f"Creating image {number} of {count}" if count > 1 else "Creating"
+        yield gr.skip(), f"{progress} with {model.name}…", gr.skip(), gr.skip(), gr.skip()
+
+        started = time.perf_counter()
+        image = make_image(request, stop_file)
+        seconds = time.perf_counter() - started
+        if image is None:  # stopped
+            return
+
+        settings = describe(request, plan.copy)
+        path = runtime.outputs_dir() / f"{datetime.now():%H%M%S}-{request.seed}-{uuid4().hex[:6]}.png"
         save_png(image, path, settings)
-        items.append({"path": str(path), "settings": settings, "seconds": seconds})
-    history = items + history
-    yield *show(items[0]), history, gallery(history)
+        history = [{"path": str(path), "settings": settings, "seconds": seconds}, *history]
+        yield *show(history[0]), history, gallery(history)
+
+
+def describe_setup(model_key, aspect, width, height, quality):
+    """What the chosen settings add up to, and whether the custom size boxes are needed."""
+    model = MODELS[model_key]
+    width, height = size_for(aspect, width, height, model.max_megapixels)
+    note = f"{width} × {height} · {model.steps[quality]} steps · {model.licence} licence"
+    return note, gr.update(visible=aspect == CUSTOM)
 
 
 def show(item):
@@ -97,8 +122,19 @@ def running(active):
     return gr.update(visible=not active), gr.update(visible=active)
 
 
+def begin():
+    return *running(True), uuid4().hex
+
+
+def stop(job):
+    if job:
+        runtime.stop_file(job).touch()
+    return *running(False), "Stopped"
+
+
 with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     history = gr.State([], time_to_live=86400, delete_callback=forget)
+    job = gr.State()
     gr.Markdown("# Fluxxen", elem_id="title")
     with gr.Row(equal_height=True):
         prompt = gr.Textbox(
@@ -107,6 +143,20 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
         )
         generate_button = gr.Button("Generate", variant="primary", scale=1, min_width=130, elem_id="generate")
         stop_button = gr.Button("Stop", variant="stop", scale=1, min_width=130, visible=False, elem_id="stop")
+    with gr.Accordion("Setup", open=False, elem_id="setup"):
+        model = gr.Radio(
+            [(f"{m.name} ({m.licence})", key) for key, m in MODELS.items()], value=DEFAULT_MODEL, label="Model",
+        )
+        aspect = gr.Radio([*ASPECTS, CUSTOM], value=DEFAULT_ASPECT, label="Shape")
+        with gr.Row(visible=False) as custom_size:
+            width = gr.Number(1024, label="Width", precision=0, minimum=MIN_SIDE, step=MULTIPLE)
+            height = gr.Number(1024, label="Height", precision=0, minimum=MIN_SIDE, step=MULTIPLE)
+        with gr.Row():
+            quality = gr.Radio(QUALITIES, value=DEFAULT_QUALITY, label="Quality")
+            count = gr.Radio(list(range(1, MAX_IMAGES + 1)), value=1, label="Images")
+        setup_note = gr.Markdown(
+            describe_setup(DEFAULT_MODEL, DEFAULT_ASPECT, None, None, DEFAULT_QUALITY)[0], elem_id="setup-note"
+        )
     result = gr.Image(
         type="filepath", format="png", interactive=False, show_label=False, label="Result",
         buttons=["fullscreen"], elem_id="result",
@@ -121,16 +171,21 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
 
     buttons = [generate_button, stop_button]
     creating = generate_button.click(
-        lambda: running(True), outputs=buttons, show_progress="hidden", queue=False, api_visibility="private"
+        begin, outputs=[*buttons, job], show_progress="hidden", queue=False, api_visibility="private"
     ).then(
-        create, [prompt, history], [result, info, download, history, strip],
+        create, [prompt, model, aspect, width, height, count, quality, history, job], [result, info, download, history, strip],
         show_progress_on=result, api_visibility="private",
         # Workers are separate on ZeroGPU; elsewhere everyone shares one GPU.
         concurrency_limit=4 if runtime.ON_ZEROGPU else 1,
     )
     creating.then(lambda: running(False), outputs=buttons, show_progress="hidden", queue=False, api_visibility="private")
     stop_button.click(
-        lambda: (*running(False), "Stopped"), outputs=[*buttons, info], cancels=creating,
+        stop, job, [*buttons, info], cancels=creating,
+        show_progress="hidden", queue=False, api_visibility="private",
+    )
+    sizing = [model, aspect, width, height, quality]
+    gr.on(
+        [control.change for control in sizing], describe_setup, sizing, [setup_note, custom_size],
         show_progress="hidden", queue=False, api_visibility="private",
     )
     strip.select(select, history, [result, info, download], show_progress="hidden", api_visibility="private")

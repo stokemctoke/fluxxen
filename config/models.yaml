@@ -1,4 +1,5 @@
-# Steps and guidance come from the diffusers Flux documentation; the model cards are gated.
+# Guidance and Balanced steps come from the diffusers Flux documentation; the model cards are gated.
+# Dev's 50 steps are the full setting measured in M0. The other step counts are our own choices.
 # Timings behind `seconds_per_step`: docs/zerogpu-notes.md
 
 default: flux1-schnell
@@ -28,7 +29,8 @@ models:
       Q6: flux1-schnell-Q6_K.gguf
       Q5: flux1-schnell-Q5_K_S.gguf
     revision: f495746ed9c5efcf4661f53ef05401dceadc17d2
-    steps: 4
+    steps: {Speed: 2, Balanced: 4, Quality: 8}
+    max_megapixels: 2.0
     guidance: 0.0
     max_sequence_length: 256
     seconds_per_step: 1.0
@@ -46,7 +48,8 @@ models:
       Q6: flux1-dev-Q6_K.gguf
       Q5: flux1-dev-Q5_K_S.gguf
     revision: 3c60ac659f4b1f2ab3ca8bd4488272069b36a148
-    steps: 50
+    steps: {Speed: 20, Balanced: 28, Quality: 50}
+    max_megapixels: 2.0
     guidance: 3.5
     max_sequence_length: 512
     seconds_per_step: 1.0

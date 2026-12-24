@@ -1,6 +1,7 @@
 """Turn a request into images."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -23,44 +24,62 @@ class GenerationRequest:
     seed: int
     count: int = 1
 
-    def seeds(self):
-        """One seed per image, so each image can be made again on its own."""
-        return [(self.seed + i) % (MAX_SEED + 1) for i in range(self.count)]
+    def each(self):
+        """One request per image, each with its own seed, so any image can be made again on its own."""
+        return [replace(self, seed=(self.seed + i) % (MAX_SEED + 1), count=1) for i in range(self.count)]
 
 
-def estimate_seconds(request):
-    """GPU time to reserve on ZeroGPU. Shorter reservations wait less in the queue."""
+class Stopped(Exception):
+    pass
+
+
+def estimate_seconds(request, stop_file=None):
+    """GPU time to reserve on ZeroGPU for one image. Shorter reservations wait less in the queue."""
     megapixels = request.width * request.height / 1024**2
-    step_time = MODELS[request.model].seconds_per_step * max(megapixels, 0.5)
-    return round(OVERHEAD_SECONDS + request.count * (request.steps * step_time + 1))
+    # Time grows faster than the number of pixels.
+    step_time = MODELS[request.model].seconds_per_step * max(megapixels, 0.5) ** 1.5
+    return round(OVERHEAD_SECONDS + request.steps * step_time + 1)
 
 
-def generate(request, manager):
+def generate(request, manager, stop_file=None):
+    """Make one image, or return None if `stop_file` appears first.
+
+    A file works everywhere: on ZeroGPU this runs in another process, which can't see our variables.
+    """
     import torch
 
-    pipe = manager.ensure(request.model)
-    return [
-        pipe(
-            request.prompt,
-            width=request.width,
-            height=request.height,
-            num_inference_steps=request.steps,
-            guidance_scale=request.guidance,
-            max_sequence_length=MODELS[request.model].max_sequence_length,
-            generator=torch.Generator("cpu").manual_seed(seed),
-        ).images[0]
-        for seed in request.seeds()
-    ]
+    def check(pipe=None, step=None, timestep=None, kwargs=None):
+        if stop_file and Path(stop_file).exists():
+            raise Stopped
+        return kwargs or {}
+
+    with manager.lock:
+        try:
+            check()
+            pipe = manager.ensure(request.model)
+            return pipe(
+                request.prompt,
+                width=request.width,
+                height=request.height,
+                num_inference_steps=request.steps,
+                guidance_scale=request.guidance,
+                max_sequence_length=MODELS[request.model].max_sequence_length,
+                generator=torch.Generator("cpu").manual_seed(request.seed),
+                callback_on_step_end=check,
+            ).images[0]
+        except Stopped:
+            manager.release()
+            return None
+        except Exception:
+            manager.release()
+            raise
 
 
 def generate_placeholder(request):
-    """Stand-in images for dry-run mode. The colour follows the seed."""
-    images = []
-    for seed in request.seeds():
-        image = Image.new("HSV", (request.width, request.height), (seed % 256, 110, 90)).convert("RGB")
-        text = f"DRY RUN\n\n{request.prompt[:60]}\nseed {seed}"
-        ImageDraw.Draw(image).multiline_text(
-            (request.width / 2, request.height / 2), text, fill="#F4F6F8", anchor="mm", align="center", font_size=32
-        )
-        images.append(image)
-    return images
+    """Stand-in image for dry-run mode. The colour follows the seed."""
+    image = Image.new("HSV", (request.width, request.height), (request.seed % 256, 110, 90)).convert("RGB")
+    text = f"DRY RUN\n\n{request.prompt[:60]}\nseed {request.seed}"
+    ImageDraw.Draw(image).multiline_text(
+        (request.width / 2, request.height / 2), text, fill="#F4F6F8", anchor="mm", align="center", font_size=32
+    )
+    return image

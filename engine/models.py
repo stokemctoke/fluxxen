@@ -17,7 +17,8 @@ class Model:
     repo: str
     files: dict  # copy name -> file
     revision: str
-    steps: int
+    steps: dict  # quality name -> steps
+    max_megapixels: float
     guidance: float
     max_sequence_length: int
     seconds_per_step: float
