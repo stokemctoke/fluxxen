@@ -1,7 +1,10 @@
 """Where the app is running, and what changes because of it. Import before torch."""
 
 import os
+import shutil
+import subprocess
 import tempfile
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -10,13 +13,12 @@ try:
 except ImportError:
     spaces = None
 
+from engine.models import BEST_PLAN, plan_for
+
 ROOT = Path(__file__).parent
 ON_SPACE = bool(os.getenv("SPACE_ID"))
 ON_ZEROGPU = os.getenv("SPACES_ZERO_GPU", "").lower() in ("1", "t", "true")
 DRY_RUN = os.getenv("FLUXXEN_DRY_RUN") == "1"
-
-# Schnell alone peaks at about 26 GB, so smaller cards need offloading.
-LOW_VRAM_BELOW_GB = 28
 
 
 def gpu(duration):
@@ -26,20 +28,38 @@ def gpu(duration):
     return lambda fn: fn
 
 
-def low_vram():
-    """Whether to keep models in RAM and move each part to the GPU only when needed."""
-    if ON_ZEROGPU:
+def _driver_sees_gpu():
+    if not shutil.which("nvidia-smi"):
         return False
-    if os.getenv("FLUXXEN_LOWVRAM") == "1":
-        return True
+    result = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True)
+    return result.returncode == 0 and "GPU" in result.stdout
+
+
+def memory_plan():
+    """Which copy of the model to load, and how, to suit this GPU."""
+    if ON_ZEROGPU or DRY_RUN:
+        return BEST_PLAN
     import torch
 
     if not torch.cuda.is_available():
+        if _driver_sees_gpu():
+            raise SystemExit(
+                f"Your NVIDIA GPU was found, but PyTorch (built for CUDA {torch.version.cuda}) can't use it.\n"
+                "The driver is probably too old. Update it, or on a rented machine see "
+                "\"Run it on Vast.ai\" in README.md."
+            )
         raise SystemExit(
             "Fluxxen needs an NVIDIA GPU, and PyTorch can't find one.\n"
             "To try the interface without a GPU, run: python launch.py --dry-run"
         )
-    return torch.cuda.get_device_properties(0).total_memory / 1e9 < LOW_VRAM_BELOW_GB
+    total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    plan = plan_for(total_gb)
+    if copy := os.getenv("FLUXXEN_COPY"):
+        plan = replace(plan, copy=copy)
+    if mode := os.getenv("FLUXXEN_LOWVRAM"):
+        plan = replace(plan, low_vram=mode == "1")
+    print(f"GPU memory: {total_gb:.0f} GB. Using {plan.copy}, {'low-memory' if plan.low_vram else 'normal'} mode.", flush=True)
+    return plan
 
 
 _space_outputs = None

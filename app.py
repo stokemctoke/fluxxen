@@ -18,9 +18,10 @@ from ui import theme
 
 SIZE = 1024
 
+plan = runtime.memory_plan()
 manager = None
 if not runtime.DRY_RUN:
-    manager = PipelineManager([DEFAULT_MODEL], low_vram=runtime.low_vram())
+    manager = PipelineManager([DEFAULT_MODEL], copy=plan.copy, low_vram=plan.low_vram)
     manager.load()
 
 
@@ -59,7 +60,7 @@ def create(prompt, history):
 
     items = []
     for image, seed in zip(images, request.seeds()):
-        settings = describe(request, seed)
+        settings = describe(request, seed, plan.copy)
         name = f"{datetime.now():%H%M%S}-{seed}-{uuid4().hex[:6]}.png"
         path = runtime.outputs_dir() / name
         save_png(image, path, settings)
@@ -71,7 +72,7 @@ def create(prompt, history):
 def show(item):
     """Image, info line and download button for one history item."""
     settings = item["settings"]
-    info = f"Seed {settings['seed']} · {MODELS[settings['model']].name} · {item['seconds']:.1f} s"
+    info = f"Seed {settings['seed']} · {MODELS[settings['model']].name} {settings['copy']} · {item['seconds']:.1f} s"
     return item["path"], info, gr.update(value=item["path"], visible=True)
 
 

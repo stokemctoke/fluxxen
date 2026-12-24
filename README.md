@@ -25,7 +25,7 @@ Schnell is the default, and the only model in the app so far. Dev arrives with t
 | Milestone | Status |
 |---|---|
 | M0. Test model switching on Hugging Face ZeroGPU | Done: load both models together as Q8 copies |
-| M1. Minimal app: prompt, Generate, image, history | Built and tested in dry-run mode, not yet run on a GPU |
+| M1. Minimal app: prompt, Generate, image, history | Works on a rented RTX 5090, not yet run as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Not started |
 | M3. Styles and advanced settings | Not started |
 | M4. LoRAs | Not started |
@@ -52,34 +52,44 @@ uv run --no-project launch.py
 Then open http://127.0.0.1:7860. The first start downloads about 23 GB, and needs no Hugging Face token.
 Images are saved in `outputs/`, in a folder for each day.
 
-- **GPU:** NVIDIA. Cards with less than 28 GB of memory automatically use a slower low-memory mode, which
-  has not been tested yet.
+- **GPU:** NVIDIA, 12 GB or more. The app picks a copy of the model and a mode to suit the card (see below).
 - **No GPU:** add `--dry-run` to try the page with placeholder images.
-- **Other options:** `--port`, `--listen`, `--share` and `--lowvram`. With `--listen` or `--share`, anyone who
+- **Other options:** `--port`, `--listen`, `--share`, `--copy` (`Q8`, `Q6` or `Q5`), `--lowvram`
+  and `--no-lowvram`. With `--listen` or `--share`, anyone who
   can reach the page can use your GPU.
+
+### What each card uses
+
+| Card memory | Copy | Mode | Tested with this setup |
+|---|---|---|---|
+| 32 GB | Q8 | Normal | RTX 5090: 2.5 s |
+| 24 GB | Q8 | Low-memory | RTX 3090: 28.1 s, 13.2 GiB peak |
+| 16 GB | Q6 | Low-memory | Not tested on a 16 GB card |
+| 12 GB | Q5 | Low-memory | RTX 3060: 45.8 s, 9.5 GiB peak |
+
+Times are for one 1024×1024 Schnell image. Low-memory mode keeps the models in normal memory (RAM) and moves
+each part to the GPU when it is needed. Q6 also runs on the 3060, but its 11.3 GiB peak leaves little room.
 
 ## Run it on Vast.ai
 
-Not tested yet. A one-line start comes with M6.
+Works on an RTX 5090 whose driver supports CUDA 12.8. A one-line start comes with M6.
 
-1. Rent an instance with one NVIDIA GPU with **32 GB or more**, a CUDA version of **13.0 or higher**, and at
-   least **60 GB** of disk. Any Ubuntu or PyTorch template with SSH access works.
-2. Connect using the SSH command Vast.ai gives you, with `-L 7860:127.0.0.1:7860` added to the end.
-   This makes the page available on your own computer without opening it to the internet.
-3. On the instance, run:
+1. Make a template with a plain Ubuntu or Vast.ai base image, Jupyter + SSH access and at least **60 GB** of
+   disk. Paste [scripts/vast-setup.sh](scripts/vast-setup.sh) in as the on-start script.
+2. Rent a machine with one NVIDIA GPU (**32 GB** for full speed, 12 GB at least) and a CUDA version of **12.8 or higher**. That
+   version comes from the machine's driver, so choosing a different Docker image doesn't change it.
+3. When setup has finished, start the app from the Jupyter terminal:
 
 ```
-curl -LsSf https://astral.sh/uv/install.sh | sh
-source ~/.local/bin/env
-git clone -b build/m1-minimal-app https://github.com/stokemctoke/fluxxen
-cd fluxxen
-uv venv --python 3.12
-uv pip install -r requirements.txt
-uv run --no-project launch.py
+cd /workspace/fluxxen && ~/.local/bin/uv run --no-project launch.py --share
 ```
 
-4. When it says it is running, open http://127.0.0.1:7860 on your own computer.
+4. Open the `.gradio.live` link it prints. The link has no password and passes through Gradio's servers, so
+   don't share it.
 5. Download any images you want to keep, then destroy the instance. A stopped one still charges for storage.
+
+To avoid the public link, leave out `--share`. Then run Vast.ai's SSH command **on your own computer** with
+`-L 7860:127.0.0.1:7860` added to the end, and open http://127.0.0.1:7860.
 
 ## Hugging Face Space
 

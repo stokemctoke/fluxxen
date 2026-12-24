@@ -10,8 +10,9 @@ class PipelineManager:
     model loaded later would not reach the workers that are already running.
     """
 
-    def __init__(self, keys, low_vram=False):
+    def __init__(self, keys, copy="Q8", low_vram=False):
         self.keys = list(keys)
+        self.copy = copy
         self.low_vram = low_vram
         self.pipe = None
         self.transformers = {}
@@ -29,9 +30,9 @@ class PipelineManager:
 
         for key in self.keys:
             model = MODELS[key]
-            print(f"Loading {model.name}. The first time, this downloads about 13 GB.", flush=True)
+            print(f"Loading {model.name} {self.copy}. The first time, this is a large download.", flush=True)
             self.transformers[key] = FluxTransformer2DModel.from_single_file(
-                hf_hub_download(model.repo, model.file, revision=model.revision),
+                hf_hub_download(model.repo, model.files[self.copy], revision=model.revision),
                 config=str(CONFIG / "transformers" / key),
                 quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16),
                 dtype=torch.bfloat16,

@@ -10,14 +10,15 @@ from .models import MODELS
 KEY = "fluxxen"
 
 
-def describe(request, seed):
+def describe(request, seed, copy):
     """Everything needed to make this one image again."""
     model = MODELS[request.model]
     return {
         "prompt": request.prompt,
         "final_prompt": request.prompt,
         "model": request.model,
-        "model_file": f"{model.repo}/{model.file}@{model.revision}",
+        "copy": copy,
+        "model_file": f"{model.repo}/{model.files[copy]}@{model.revision}",
         "seed": seed,
         "steps": request.steps,
         "guidance": request.guidance,

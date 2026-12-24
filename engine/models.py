@@ -15,7 +15,7 @@ class Model:
     family: str
     licence: str
     repo: str
-    file: str
+    files: dict  # copy name -> file
     revision: str
     steps: int
     guidance: float
@@ -24,7 +24,21 @@ class Model:
     scheduler: dict
 
 
+@dataclass(frozen=True)
+class MemoryPlan:
+    copy: str
+    low_vram: bool  # keep models in RAM and move each part to the GPU only when needed
+
+
 _config = yaml.safe_load((CONFIG / "models.yaml").read_text(encoding="utf-8"))
 MODELS = {key: Model(key=key, **values) for key, values in _config["models"].items()}
 DEFAULT_MODEL = _config["default"]
 SHARED = _config["shared"]
+BEST_PLAN = MemoryPlan(copy="Q8", low_vram=False)
+
+
+def plan_for(total_gb):
+    """The best copy and mode for a GPU with this much memory."""
+    for row in _config["memory"]:
+        if total_gb >= row["at_least"]:
+            return MemoryPlan(copy=row["copy"], low_vram=row["low_vram"])

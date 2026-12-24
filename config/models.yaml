@@ -3,6 +3,14 @@
 
 default: flux1-schnell
 
+# Which copy of a model to use, by total GPU memory in GB (billions of bytes, so a "24 GB" card
+# has about 25). The first match wins. Smaller copies need less memory and lose a little detail.
+memory:
+  - {at_least: 28, copy: Q8, low_vram: false}  # peaks at about 26 GB
+  - {at_least: 20, copy: Q8, low_vram: true}   # 13.2 GiB peak on a 3090
+  - {at_least: 14, copy: Q6, low_vram: true}   # 11.3 GiB peak on a 3060
+  - {at_least: 0, copy: Q5, low_vram: true}    # 9.5 GiB peak on a 3060
+
 # Text encoders and VAE. The same files as in the gated FLUX.1 repos, without the gate.
 shared:
   flux1:
@@ -15,7 +23,10 @@ models:
     family: flux1
     licence: Apache-2.0
     repo: city96/FLUX.1-schnell-gguf
-    file: flux1-schnell-Q8_0.gguf
+    files:
+      Q8: flux1-schnell-Q8_0.gguf
+      Q6: flux1-schnell-Q6_K.gguf
+      Q5: flux1-schnell-Q5_K_S.gguf
     revision: f495746ed9c5efcf4661f53ef05401dceadc17d2
     steps: 4
     guidance: 0.0
@@ -30,7 +41,10 @@ models:
     family: flux1
     licence: Non-commercial
     repo: city96/FLUX.1-dev-gguf
-    file: flux1-dev-Q8_0.gguf
+    files:
+      Q8: flux1-dev-Q8_0.gguf
+      Q6: flux1-dev-Q6_K.gguf
+      Q5: flux1-dev-Q5_K_S.gguf
     revision: 3c60ac659f4b1f2ab3ca8bd4488272069b36a148
     steps: 50
     guidance: 3.5
