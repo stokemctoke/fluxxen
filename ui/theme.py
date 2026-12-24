@@ -9,6 +9,18 @@ MUTED = "#9CA3AF"
 ACCENT = "#FFFF00"
 ACCENT_2 = "#00FFFF"
 WARNING = "#FAA307"
+WAITING = "#1B1C2E"  # slots for images that are still to come
+
+# Borders that show which images were made together, used in turn. Change, add or remove any.
+# Yellow, cyan and orange are left out: they mean Generate, selected and warning.
+BATCH_COLOURS = [
+    "#FF2BD6",  # hot pink
+    "#9D5CFF",  # violet
+    "#2D7DFF",  # electric blue
+    "#39FF14",  # neon green
+    "#FF3864",  # neon red
+]
+BATCH_BORDER = "2px"
 
 theme = gr.themes.Base(
     font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"],
@@ -45,16 +57,54 @@ css = f"""
 #prompt textarea {{ font-size: 1.1rem; line-height: 1.5; }}
 #generate, #stop {{ font-family: 'Space Grotesk', sans-serif; letter-spacing: .08em;
   text-transform: uppercase; min-height: 100%; }}
-#result {{ min-height: 320px; }}
-#result img {{ max-height: 58vh; object-fit: contain; }}
+
+/* The image area always fits the window, below the prompt and above the info line. */
+#stage {{ --stage: max(300px, calc(100dvh - 330px)); gap: 10px; scroll-margin: 12px; }}
+#result, #batch {{ height: var(--stage) !important; min-height: 0; }}
+#result .image-container, #result .image-frame, #result button {{ height: 100%; width: 100%; }}
+#result .image-frame {{ display: flex; align-items: center; justify-content: center; }}
+#result img {{ width: auto; height: auto; max-width: 100%; max-height: calc(var(--stage) - 16px); object-fit: contain;
+  border: {BATCH_BORDER} solid var(--batch, transparent); border-radius: 4px; }}
+#batch .gallery-container, #batch .gallery-item {{ height: 100%; min-height: 0; min-width: 0; }}
+#batch .grid-wrap {{ height: 100%; max-height: none; overflow: hidden; }}
+#batch .grid-container {{ height: 100%; grid-auto-rows: minmax(0, 1fr); gap: 10px; }}
+#batch .thumbnail-item {{ height: 100%; min-height: 0; aspect-ratio: auto; display: flex; align-items: center;
+  justify-content: center; background: none; border: 0; box-shadow: none; overflow: hidden; }}
+#batch .thumbnail-item img {{ width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain;
+  border: {BATCH_BORDER} solid var(--batch, transparent); border-radius: 4px; }}
+#history .thumbnail-item {{ border: {BATCH_BORDER} solid transparent; box-shadow: none; }}
+@keyframes fluxxen-wait {{ 50% {{ opacity: .45; }} }}
+@media (prefers-reduced-motion: reduce) {{ #batch img {{ animation: none !important; }} }}
+#batch-style {{ position: absolute; height: 0; overflow: hidden; }}
+#fluxxen-full {{ position: fixed; inset: 0; z-index: 9999; overflow: auto; display: flex; background: {BACKGROUND}; }}
+#fluxxen-full img {{ margin: auto; max-width: none; flex: none; cursor: zoom-out; }}
 #setup input[type=radio]:checked {{ background-color: {ACCENT_2} !important; border-color: {ACCENT_2} !important; }}
-#setup input[type=number] {{ background: {BACKGROUND}; }}
+#setup input[type=number], #steps input[type=number] {{ background: {BACKGROUND}; }}
 #setup-note p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {WARNING}; }}
 #info {{ align-self: center; }}
 #info p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {MUTED}; }}
-#download {{ flex-grow: 0; }}
+#download, #back, #full-size {{ flex-grow: 0; }}
 :focus-visible {{ outline: 2px solid {ACCENT} !important; outline-offset: 2px; }}
 """
+
+
+def batch_css(session):
+    """Styles that change as images arrive: batch borders, the open image and the empty slots."""
+    rules, position = [], 0
+    for batch in session.batches:
+        colour = BATCH_COLOURS[batch.colour % len(BATCH_COLOURS)]
+        for item in batch.items:
+            position += 1
+            outline = f" outline: 2px solid {ACCENT_2}; outline-offset: 2px;" if item is session.shown() else ""
+            rules.append(f"#history .gallery-item:nth-child({position}) .thumbnail-item {{ border-color: {colour} !important;{outline} }}")
+    if session.batch:
+        colour = BATCH_COLOURS[session.batch.colour % len(BATCH_COLOURS)]
+        rules.append(f"#stage {{ --batch: {colour}; }}")
+        waiting = f"#batch .gallery-item:nth-child(n+{len(session.batch.items) + 1})"
+        rules.append(f"{waiting} {{ pointer-events: none; }}")
+        rules.append(f"{waiting} img {{ animation: fluxxen-wait 1.8s ease-in-out infinite; }}")
+    return f"<style>{' '.join(rules)}</style>"
+
 
 # Dark mode keeps the palette the same everywhere, including when the app is embedded.
 # Gradio's own multi-line boxes submit on Shift+Enter; this swaps it round.
@@ -73,6 +123,37 @@ head = """
     if (event.shiftKey) return;
     event.preventDefault();
     if (event.type === "keydown" && !event.repeat) document.querySelector("#generate")?.click();
+  };
+  // Bring the image area into view when a job starts or a thumbnail is opened.
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("#generate, #history .thumbnail-item")) return;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(() => document.querySelector("#stage")?.scrollIntoView(
+      { block: "nearest", behavior: calm ? "auto" : "smooth" }), 300);
+  });
+  // The image at its real size, scrolling if it is bigger than the screen. Click or Esc closes it.
+  window.fluxxenFullSize = () => {
+    const source = document.querySelector("#result img");
+    if (!source || document.querySelector("#fluxxen-full")) return;
+    const layer = document.createElement("div");
+    layer.id = "fluxxen-full";
+    const image = new Image();
+    image.src = source.src;
+    image.alt = "Full size result. Click to close.";
+    layer.append(image);
+    const close = () => {
+      layer.remove();
+      document.removeEventListener("keydown", onEscape);
+      document.removeEventListener("fullscreenchange", onChange);
+      if (document.fullscreenElement) document.exitFullscreen();
+    };
+    const onEscape = (event) => event.key === "Escape" && close();
+    const onChange = () => document.fullscreenElement || close();
+    layer.addEventListener("click", close);
+    document.addEventListener("keydown", onEscape);
+    document.body.append(layer);
+    // Some embedded pages may not go full screen; the layer still covers the window.
+    layer.requestFullscreen?.().then(() => document.addEventListener("fullscreenchange", onChange)).catch(() => {});
   };
   document.addEventListener("keydown", onEnter, true);
   document.addEventListener("keypress", onEnter, true);

@@ -43,7 +43,11 @@ Schnell is the default. Dev is in the Setup panel.
   - **Model:** Schnell (fast) or Dev (slower, non-commercial licence).
   - **Shape:** square, portrait, landscape, or a custom size up to 2 megapixels.
   - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev.
-  - **Images:** 1 to 4. They appear one at a time, each with its own seed.
+    Custom lets you choose up to 12 for Schnell and 60 for Dev.
+  - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
+- **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
+  [ui/theme.py](ui/theme.py).
+- **Full size** shows the open image at its real size. Otherwise images shrink to fit the window.
 
 ## Run it locally
 

@@ -19,7 +19,9 @@ import runtime
 from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
 from engine.models import BEST_PLAN, CONFIG, DEFAULT_MODEL, MODELS, SHARED, MemoryPlan
-from engine.presets import ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, QUALITIES, fit_size
+from engine.presets import ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, QUALITIES, fit_size, steps_for
+from ui import theme
+from ui.session import Session
 
 
 @pytest.fixture(autouse=True)
@@ -34,11 +36,18 @@ def request(**changes):
     return GenerationRequest(**values | changes)
 
 
-def create(prompt, history=(), **changes):
+def create(prompt, session=None, **changes):
+    """Run a job the way the page does, and return the session."""
+    session = session or Session()
+    app.begin(session)
     values = dict(
-        model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY
+        model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY,
+        custom_steps=None,
     )
-    return app.create(prompt, **values | changes, history=list(history), job="test")
+    for _ in app.create(prompt, **values | changes, session=session):
+        pass
+    app.finish(session)
+    return session
 
 
 def test_every_model_has_its_config():
@@ -57,23 +66,26 @@ def test_gradio_is_pinned_to_one_version():
 
 
 def test_image_carries_its_settings():
-    *_, last = create("  un café 猫 ")
-    path, info, _, history, _ = last
-    settings = read_png(path)
+    session = create("  un café 猫 ")
+    item = session.shown()
+    settings = read_png(item["path"])
     assert settings["prompt"] == "un café 猫"
     assert settings["model"] == DEFAULT_MODEL
-    assert str(settings["seed"]) in info
-    assert settings == history[0]["settings"]
+    assert settings == item["settings"]
+    assert str(settings["seed"]) in app.describe_view(session.batch, item)
 
 
-def test_history_is_newest_first():
-    *_, first = create("one")
-    *_, second = create("two", first[3])
-    assert [item["settings"]["prompt"] for item in second[3]] == ["two", "one"]
+def test_history_is_newest_batch_first_and_in_order_within_it():
+    session = create("one", count=2)
+    create("two", session, count=3)
+    prompts = [item["settings"]["prompt"] for item in session.items()]
+    assert prompts == ["two"] * 3 + ["one"] * 2
+    seeds = [item["settings"]["seed"] for item in session.items()[:3]]
+    assert seeds == [(seeds[0] + i) % (MAX_SEED + 1) for i in range(3)]
 
 
 def test_empty_prompt_makes_nothing(outputs):
-    list(create("   "))
+    assert create("   ").items() == []
     assert not list(outputs.iterdir())
 
 
@@ -86,12 +98,12 @@ def test_default_gpu_reservation_is_short():
 
 
 def test_visitor_images_are_removed_only_on_a_space(monkeypatch):
-    *_, last = create("one")
-    path = Path(last[0])
-    app.forget(last[3])
+    session = create("one")
+    path = Path(session.shown()["path"])
+    app.forget(session)
     assert path.exists()
     monkeypatch.setattr(runtime, "ON_SPACE", True)
-    app.forget(last[3])
+    app.forget(session)
     assert not path.exists()
 
 
@@ -161,27 +173,62 @@ def test_custom_sizes_are_made_to_fit(size):
 
 
 def test_setup_choices_reach_the_image():
-    *_, last = create("a cat", model_key="flux1-dev", aspect=CUSTOM, width=700, height=1000, quality="Quality", count=3)
-    items = last[3]
-    assert len(items) == 3
-    assert [item["settings"]["seed"] for item in reversed(items)] == [
-        (items[-1]["settings"]["seed"] + i) % (MAX_SEED + 1) for i in range(3)
-    ]
-    settings = read_png(items[0]["path"])
+    session = create("a cat", model_key="flux1-dev", aspect=CUSTOM, width=700, height=1000, quality="Quality", count=3)
+    assert len(session.items()) == 3
+    path = session.items()[0]["path"]
+    settings = read_png(path)
     assert (settings["model"], settings["steps"], settings["guidance"]) == ("flux1-dev", 50, 3.5)
-    with Image.open(items[0]["path"]) as image:
+    with Image.open(path) as image:
         assert image.size == (settings["width"], settings["height"]) == fit_size(700, 1000, 2.0)
 
 
-def test_stop_ends_the_batch(monkeypatch):
-    images = iter([app.generate_placeholder(request()), None])
+@pytest.mark.parametrize("model, asked, used", [("flux1-dev", 35, 35), ("flux1-dev", 500, 60), ("flux1-schnell", 35, 12), ("flux1-schnell", None, 1)])
+def test_custom_steps_stay_within_the_model(model, asked, used):
+    assert steps_for(MODELS[model], CUSTOM, asked) == used
+
+
+def test_stop_keeps_finished_images_and_drops_empty_slots(monkeypatch):
+    images = iter([app.generate_placeholder(request()), app.generate_placeholder(request()), None])
     monkeypatch.setattr(app, "make_image", lambda *args: next(images))
-    updates = list(create("a cat", count=4))
-    assert len(updates[-2][3]) == 1  # the finished image is kept
+    session = create("a cat", count=4)
+    assert (len(session.items()), session.batch.slots) == (2, 2)
+
+
+def test_stop_before_the_first_image_returns_to_the_previous_batch(monkeypatch):
+    session = create("one", count=2)
+    monkeypatch.setattr(app, "make_image", lambda *args: None)
+    create("two", session, count=4)
+    assert len(session.batches) == 1
+    assert session.batch is session.batches[0]
 
 
 def test_stop_button_leaves_a_message_for_the_gpu():
-    *_, job = app.begin()
-    assert not runtime.stop_file(job).exists()
-    app.stop(job)
-    assert runtime.stop_file(job).exists()
+    session = Session()
+    app.begin(session)
+    assert not runtime.stop_file(session.job).exists()
+    app.stop(session)
+    assert runtime.stop_file(session.job).exists()
+
+
+def test_opening_an_older_image_survives_a_running_batch():
+    session = create("one", count=2)
+    app.begin(session)
+    job = app.create("two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, session)
+    next(job), next(job)
+    old = session.items()[-1]
+    session.open(old)
+    list(job)
+    app.finish(session)
+    assert session.shown() is old
+    session.close()
+    assert [item["settings"]["prompt"] for item in session.batch.items] == ["one", "one"]
+    assert len(session.items()) == 5
+
+
+def test_neighbouring_batches_have_different_colours():
+    session = Session()
+    for number in range(len(theme.BATCH_COLOURS) + 1):
+        create(str(number), session)
+    colours = re.findall(r"nth-child\(\d+\) .thumbnail-item { border-color: (#\w+)", theme.batch_css(session))
+    assert len(colours) == len(session.batches)
+    assert all(a != b for a, b in zip(colours, colours[1:]))

@@ -30,6 +30,7 @@ models:
       Q5: flux1-schnell-Q5_K_S.gguf
     revision: f495746ed9c5efcf4661f53ef05401dceadc17d2
     steps: {Speed: 2, Balanced: 4, Quality: 8}
+    max_steps: 12
     max_megapixels: 2.0
     guidance: 0.0
     max_sequence_length: 256
@@ -49,6 +50,7 @@ models:
       Q5: flux1-dev-Q5_K_S.gguf
     revision: 3c60ac659f4b1f2ab3ca8bd4488272069b36a148
     steps: {Speed: 20, Balanced: 28, Quality: 50}
+    max_steps: 60
     max_megapixels: 2.0
     guidance: 3.5
     max_sequence_length: 512

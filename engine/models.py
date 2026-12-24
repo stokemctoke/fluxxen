@@ -18,6 +18,7 @@ class Model:
     files: dict  # copy name -> file
     revision: str
     steps: dict  # quality name -> steps
+    max_steps: int  # for custom quality
     max_megapixels: float
     guidance: float
     max_sequence_length: int

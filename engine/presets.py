@@ -36,6 +36,13 @@ def fit_size(width, height, max_megapixels):
     return width, height
 
 
+def steps_for(model, quality, custom_steps):
+    """The steps for a quality level, or the number chosen under Custom."""
+    if quality != CUSTOM:
+        return model.steps[quality]
+    return min(max(int(custom_steps or 1), 1), model.max_steps)
+
+
 def size_for(aspect, width, height, max_megapixels):
     """The size for a preset, or for the width and height typed under Custom."""
     if aspect != CUSTOM:
