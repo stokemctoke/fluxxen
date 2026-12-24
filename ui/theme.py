@@ -58,20 +58,20 @@ css = f"""
 #generate, #stop {{ font-family: 'Space Grotesk', sans-serif; letter-spacing: .08em;
   text-transform: uppercase; min-height: 100%; }}
 
-/* The image area always fits the window, below the prompt and above the info line. */
-#stage {{ --stage: max(300px, calc(100dvh - 330px)); gap: 10px; scroll-margin: 12px; }}
-#result, #batch {{ height: var(--stage) !important; min-height: 0; }}
-#result .image-container, #result .image-frame, #result button {{ height: 100%; width: 100%; }}
-#result .image-frame {{ display: flex; align-items: center; justify-content: center; }}
-#result img {{ width: auto; height: auto; max-width: 100%; max-height: calc(var(--stage) - 16px); object-fit: contain;
-  border: {BATCH_BORDER} solid var(--batch, transparent); border-radius: 4px; }}
-#batch .gallery-container, #batch .gallery-item {{ height: 100%; min-height: 0; min-width: 0; }}
-#batch .grid-wrap {{ height: 100%; max-height: none; overflow: hidden; }}
-#batch .grid-container {{ height: 100%; grid-auto-rows: minmax(0, 1fr); gap: 10px; }}
-#batch .thumbnail-item {{ height: 100%; min-height: 0; aspect-ratio: auto; display: flex; align-items: center;
+/* The box fits closely round the image, which is never taller than --tallest. Hugging Face shows the app in a
+   frame that grows with the page, so vh alone would let the image and the frame stretch each other. */
+#stage {{ --tallest: min(58vh, calc(var(--screen-height, 900px) * .58)); gap: 10px; scroll-margin: 12px; }}
+#result {{ min-height: 320px; }}
+#result img {{ width: auto; height: auto; max-width: 100%; max-height: var(--tallest); object-fit: contain;
+  margin: 0 auto; border: {BATCH_BORDER} solid var(--batch, transparent); border-radius: 4px; }}
+#batch .grid-wrap {{ height: auto; max-height: none; min-height: 0; overflow: hidden; }}
+#batch .grid-container {{ height: auto; gap: 10px; }}
+#batch .gallery-item {{ height: auto; min-width: 0; }}
+#batch .thumbnail-item {{ width: 100%; height: auto; aspect-ratio: auto; display: flex; align-items: center;
   justify-content: center; background: none; border: 0; box-shadow: none; overflow: hidden; }}
-#batch .thumbnail-item img {{ width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain;
-  border: {BATCH_BORDER} solid var(--batch, transparent); border-radius: 4px; }}
+#batch .thumbnail-item img {{ width: auto; height: auto; max-width: 100%; object-fit: contain;
+  max-height: calc(var(--tallest) / var(--rows, 1)); border: {BATCH_BORDER} solid var(--batch, transparent);
+  border-radius: 4px; }}
 #history .thumbnail-item {{ border: {BATCH_BORDER} solid transparent; box-shadow: none; }}
 @keyframes fluxxen-wait {{ 50% {{ opacity: .45; }} }}
 @media (prefers-reduced-motion: reduce) {{ #batch img {{ animation: none !important; }} }}
@@ -99,7 +99,7 @@ def batch_css(session):
             rules.append(f"#history .gallery-item:nth-child({position}) .thumbnail-item {{ border-color: {colour} !important;{outline} }}")
     if session.batch:
         colour = BATCH_COLOURS[session.batch.colour % len(BATCH_COLOURS)]
-        rules.append(f"#stage {{ --batch: {colour}; }}")
+        rules.append(f"#stage {{ --batch: {colour}; --rows: {2 if session.batch.slots > 2 else 1}; }}")
         waiting = f"#batch .gallery-item:nth-child(n+{len(session.batch.items) + 1})"
         rules.append(f"{waiting} {{ pointer-events: none; }}")
         rules.append(f"{waiting} img {{ animation: fluxxen-wait 1.8s ease-in-out infinite; }}")
@@ -117,6 +117,7 @@ head = """
     window.location.replace(url);
     return;
   }
+  document.documentElement.style.setProperty("--screen-height", `${window.screen.availHeight}px`);
   const onEnter = (event) => {
     if (event.key !== "Enter" || event.isComposing || !event.target.closest?.("#prompt")) return;
     event.stopImmediatePropagation();

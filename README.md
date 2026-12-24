@@ -27,7 +27,7 @@ Schnell is the default. Dev is in the Setup panel.
 |---|---|
 | M0. Test model switching on Hugging Face ZeroGPU | Done: load both models together as Q8 copies |
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
-| M2. Setup panel: models, aspect ratios, image count, quality | Built and tested in dry-run mode, not yet run on a GPU |
+| M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
 | M3. Styles and advanced settings | Not started |
 | M4. LoRAs | Not started |
 | M5. Prompt helper | Not started |
