@@ -30,11 +30,12 @@ class GenerationRequest:
     count: int = 1
     styles: tuple = ()
     loras: tuple = ()
+    enhanced: str = ""  # the prompt helper's version, used in place of `prompt`
 
     @property
     def final_prompt(self):
         """What the model is given."""
-        return apply_styles(self.prompt, self.styles)
+        return apply_styles(self.enhanced or self.prompt, self.styles)
 
     def each(self):
         """One request per image, each with its own seed, so any image can be made again on its own."""

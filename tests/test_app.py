@@ -16,7 +16,7 @@ from PIL import Image
 import app
 import launch
 import runtime
-from engine import loras
+from engine import loras, prompt_helper
 from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
 from engine.models import CONFIG, DEFAULT_MODEL, MODELS, SHARED, ZEROGPU_PLAN, MemoryPlan
@@ -62,7 +62,8 @@ def create(prompt, session=None, **changes):
     app.begin(session)
     values = dict(
         model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY,
-        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None, loras=[],
+        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None, enhance=False,
+        enhanced="", enhanced_for="", loras=[],
     )
     *values, slots = (values | changes).values()
     for _ in app.create(session, prompt, *values, *[value for slot in slots for value in slot]):
@@ -249,7 +250,7 @@ def test_stop_fills_as_steps_finish(monkeypatch):
 def test_opening_an_older_image_survives_a_running_batch():
     session = create("one", count=2)
     app.begin(session)
-    job = app.create(session, "two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None)
+    job = app.create(session, "two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None, False, "", "")
     next(job), next(job)
     old = session.items()[-1]
     session.open(old)
@@ -307,6 +308,7 @@ def test_guidance_suits_the_model(model, asked, used):
         dict(model_key="flux1-krea-dev"),
         dict(model_key="flux1-dev", aspect=CUSTOM, width=640, height=960, quality=CUSTOM, custom_steps=33),
         dict(model_key="flux1-schnell"),
+        dict(enhance=True, styles=["Anime"]),
         dict(model_key="flux1-dev", loras=[("me/many", "many_000000500.safetensors", 0.8), ("me/one", None, -1.5)]),
     ],
 )
@@ -373,6 +375,46 @@ def test_trigger_words_are_added_once():
     prompt = app.add_triggers("a cat", "me/many", None, "me/one")
     assert prompt == "M4NY, a cat"
     assert app.add_triggers(prompt, "me/many") == prompt
+
+
+def test_enhanced_prompt_is_used_and_shared_by_the_batch():
+    settings = [item["settings"] for item in create("a cat", enhance=True, count=2, styles=["Anime"]).items()]
+    assert settings[0]["prompt"] == "a cat"
+    assert settings[0]["enhanced_prompt"] == settings[1]["enhanced_prompt"] != ""
+    assert settings[0]["final_prompt"] == apply_styles(settings[0]["enhanced_prompt"], ["Anime"])
+
+
+@pytest.mark.parametrize("written_for, kept", [("a cat", True), ("a dog", False)])
+def test_edited_enhanced_prompt_is_kept_until_the_prompt_changes(written_for, kept):
+    session = create("a cat", enhance=True, enhanced="my edit", enhanced_for=written_for)
+    assert (session.shown()["settings"]["final_prompt"] == "my edit") is kept
+    assert app.preview_prompt("a cat", ["Anime"], True, "my edit", written_for)["value"].count("my edit") == kept
+
+
+def test_own_prompt_is_used_when_the_helper_is_off_or_fails(monkeypatch):
+    assert create("a cat", enhanced="other", enhanced_for="a cat").shown()["settings"]["final_prompt"] == "a cat"
+    monkeypatch.setattr(app, "enhance_prompt", lambda *args: "")
+    assert create("a cat", enhance=True).shown()["settings"]["final_prompt"] == "a cat"
+
+
+@pytest.mark.parametrize(
+    "raw, clean",
+    [
+        ('**Prompt:** "A cat on a wall."', "A cat on a wall."),
+        ("A cat.\n\nIt sits on a", "A cat."),
+        ('A sign says "OPEN"', 'A sign says "OPEN"'),
+        ('"OPEN" glows beside "LATE"', '"OPEN" glows beside "LATE"'),
+        ("a cat", "a cat"),
+    ],
+)
+def test_helper_replies_are_tidied(raw, clean):
+    assert prompt_helper.tidy(raw) == clean
+
+
+def test_lost_trigger_words_are_put_back():
+    keep = prompt_helper.keep_words
+    assert keep("A knight.", "M4NY, a knight", ["M4NY", "xyz"]) == "M4NY, A knight."
+    assert keep("A m4ny knight.", "M4NY, a knight", ["M4NY"]) == "A m4ny knight."
 
 
 def test_loras_reserve_more_gpu_time():

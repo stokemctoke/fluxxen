@@ -13,6 +13,7 @@ models:
   - city96/FLUX.1-dev-gguf
   - QuantStack/FLUX.1-Krea-dev-GGUF
   - ostris/Flex.1-alpha
+  - Qwen/Qwen3.5-2B
 ---
 
 # Fluxxen
@@ -31,7 +32,7 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
 | M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
 | M4. LoRAs | Done: tested with three LoRAs at once on the Hugging Face Space |
-| M5. Prompt helper | In progress |
+| M5. Prompt helper | Built, not yet tested on a GPU |
 | M6. Local and rented GPU release | Not started |
 
 ## What works now
@@ -51,6 +52,9 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
   the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
 - **LoRAs** adds up to three FLUX.1 LoRAs, each with a weight from -2 to 2 (see below). **Remove**
   empties a slot.
+- **Prompt helper** rewrites a short prompt with more detail, using a small language model (Qwen3.5-2B). Switch it
+  on, press Generate, and the new prompt appears for you to edit. It is written once per prompt, unless you press
+  **Write a new version**. The model and its instructions are in [config/models.yaml](config/models.yaml).
 - **Advanced** has the seed, for repeating an image, and guidance, which Dev and Krea use.
 - **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
@@ -89,7 +93,8 @@ Times are for one 1024×1024 Schnell image. Low-memory mode keeps the models in 
 each part to the GPU when it is needed. Q6 also runs on the 3060, but its 11.3 GiB peak leaves little room.
 
 Outside ZeroGPU, one model is loaded at a time. The first image after switching takes longer, and the first
-use of Dev or Krea downloads it (about 13 GB for Q8). Larger custom sizes also need more memory than the table shows.
+use of Dev or Krea downloads it (about 13 GB for Q8). The prompt helper is another 4.6 GB, the first time
+you use it. Larger custom sizes also need more memory than the table shows.
 
 ## Run it on Vast.ai
 

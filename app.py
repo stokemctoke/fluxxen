@@ -16,7 +16,7 @@ from PIL import Image
 from engine.generate import (
     MAX_SEED, GenerationRequest, estimate_seconds, generate, generate_placeholder, note_step,
 )
-from engine import loras
+from engine import loras, prompt_helper
 from engine.metadata import describe, save_png
 from engine.models import DEFAULT_MODEL, MODELS
 from engine.pipeline_manager import PipelineManager
@@ -29,10 +29,13 @@ from ui import theme
 from ui.session import Session
 
 plan = runtime.memory_plan()
-manager = None
+manager = helper = None
 if not runtime.DRY_RUN:
     manager = PipelineManager(copy=plan.copy, low_vram=plan.low_vram, keep_all=runtime.ON_ZEROGPU)
     manager.load(DEFAULT_MODEL)
+    helper = prompt_helper.PromptHelper()
+    if runtime.ON_ZEROGPU:
+        helper.load()  # elsewhere it waits until someone uses it
 if runtime.is_public_space():
     loras.ignore_token()  # or visitors could use the owner's private LoRAs
 
@@ -56,6 +59,48 @@ def make_image(request, stop_file, steps_file):
         raise
 
 
+@runtime.gpu(duration=prompt_helper.SECONDS)
+def write_on_gpu(prompt, seed):
+    with manager.lock:
+        if helper.model is None:
+            helper.load()
+        return helper.write(prompt, seed)
+
+
+def enhance_prompt(prompt, sources):
+    """A richer version of the prompt, or "" if that didn't work."""
+    if runtime.DRY_RUN:
+        time.sleep(1)
+        text = f"{prompt}, as the prompt helper would describe it ({random.randint(100, 999)})."
+    else:
+        try:
+            text = write_on_gpu(prompt, random.randint(0, MAX_SEED))
+        except Exception as error:
+            print(f"Prompt helper failed: {type(error).__name__}: {error}", flush=True)
+            text = ""
+    if not text:
+        gr.Warning("The prompt helper didn't work this time, so your own prompt is used.")
+        return ""
+    return prompt_helper.keep_words(text, prompt, trigger_words(sources))
+
+
+def helper_status():
+    if helper and helper.model is None:
+        return "Loading the prompt helper. The first time, this is a large download…"
+    return "Enhancing your prompt…"
+
+
+def write_now(prompt, *sources):
+    """The Write button: enhance the prompt without making an image."""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        gr.Warning("Type a prompt first.")
+        return
+    yield gr.update(value=helper_status(), interactive=False), gr.skip(), gr.skip()
+    text = enhance_prompt(prompt, sources)
+    yield gr.update(value=WRITE, interactive=True), text or gr.skip(), prompt if text else gr.skip()
+
+
 def lora_slots(values):
     """The slots in use, as (source, file, weight)."""
     slots = [values[i : i + 3] for i in range(0, len(values), 3)]
@@ -74,6 +119,7 @@ def get_lora(source, file, weight, model_key):
 
 NO_FILE = gr.update(choices=[], value=None, visible=False)
 EMPTY_SLOT = (None, NO_FILE, 1.0)  # source, file, weight
+WRITE = "Write a new version"
 
 
 def look_up_lora(source, file=None):
@@ -94,24 +140,31 @@ def look_up_lora(source, file=None):
     return gr.update(choices=sorted(found.files), value=file, visible=len(found.files) > 1), hint, remove
 
 
+def trigger_words(sources):
+    words = []
+    for source in sources:
+        try:
+            words.append(loras.find(loras.parse_source(source)[0]).trigger)
+        except loras.LoraError:
+            continue
+    return [word for word in words if word]
+
+
 def add_triggers(prompt, *sources):
     """Put the chosen LoRAs' trigger words in the prompt, unless they are there already."""
     prompt = (prompt or "").strip()
-    for source in sources:
-        try:
-            trigger = loras.find(loras.parse_source(source)[0]).trigger
-        except loras.LoraError:
-            continue
-        if trigger and trigger.lower() not in prompt.lower():
+    for trigger in trigger_words(sources):
+        if trigger.lower() not in prompt.lower():
             prompt = f"{trigger}, {prompt}" if prompt else trigger
     return prompt
 
 
 def create(
     session, prompt, model_key, aspect, width, height, count, quality, custom_steps, styles, random_seed, seed, guidance,
-    *lora_values,
+    enhance, enhanced, enhanced_for, *lora_values,
 ):
-    """Make a batch of images one at a time, updating the page after each."""
+    """Make a batch of images one at a time, updating the page and the enhanced prompt."""
+    unchanged = gr.skip(), gr.skip()
     prompt = (prompt or "").strip()
     if not prompt:
         gr.Warning("Type a prompt first.")
@@ -125,16 +178,25 @@ def create(
 
     if manager and not manager.is_loaded(model.key):
         session.status = f"Loading {model.name}. The first time, this is a large download…"
-        yield render(session)
+        yield *render(session), *unchanged
         manager.ensure(model.key)  # here, so that the image's time doesn't include it
 
     chosen = []
     for source, file, weight in lora_slots(lora_values):
         session.status = f"Getting LoRA {source}…"
-        yield render(session)
+        yield *render(session), *unchanged
         chosen.append(get_lora(source, file, weight, model.key))
     if len({(lora.source, lora.file) for lora in chosen}) < len(chosen):
         raise gr.Error("The same LoRA is in two slots. Use one slot and raise its weight.", print_exception=False)
+
+    enhanced = helper_text(prompt, enhance, enhanced, enhanced_for)
+    if enhance and not enhanced:
+        session.status = helper_status()
+        yield *render(session), *unchanged
+        enhanced = enhance_prompt(prompt, [lora.source for lora in chosen])
+        if stop_file.exists():
+            return
+        yield *render(session), enhanced, prompt
 
     requests = GenerationRequest(
         prompt=prompt,
@@ -147,12 +209,13 @@ def create(
         count=count,
         styles=in_order(styles),
         loras=tuple(chosen),
+        enhanced=enhanced,
     ).each()
 
     for number, request in enumerate(requests, start=1):
         progress = f"Creating image {number} of {count}" if count > 1 else "Creating"
         session.status = f"{progress} with {model.name}…"
-        yield render(session)
+        yield *render(session), *unchanged
 
         started = time.perf_counter()
         image = make_image(request, str(stop_file), str(runtime.steps_file(session.job)))
@@ -165,7 +228,7 @@ def create(
         save_png(image, path, settings)
         batch.items.append({"path": str(path), "settings": settings, "seconds": seconds})
     session.status = ""
-    yield render(session)
+    yield *render(session), *unchanged
 
 
 @lru_cache(maxsize=32)
@@ -243,8 +306,14 @@ def model_controls(model_key, steps=None, guidance=None):
     return gr.update(maximum=model.max_steps, value=steps or model.steps[DEFAULT_QUALITY]), guidance_slider
 
 
-def preview_prompt(prompt, styles):
+def helper_text(prompt, enhance, enhanced, enhanced_for):
+    """The enhanced prompt, if it is switched on and was written for this prompt."""
+    return (enhanced or "").strip() if enhance and enhanced_for == prompt else ""
+
+
+def preview_prompt(prompt, styles, *helper_values):
     prompt = (prompt or "").strip()
+    prompt = helper_text(prompt, *helper_values) or prompt
     return gr.update(value=apply_styles(prompt, styles) if prompt else "", visible=bool(styles))
 
 
@@ -273,7 +342,8 @@ def reuse_settings(session):
     gr.Info("Settings restored. Generate will make this image again.")
     return (
         settings["prompt"], model.key, aspect, *size, 1, quality, steps_slider, settings["styles"],
-        False, gr.update(value=settings["seed"], visible=True), guidance_slider, *restored,
+        False, gr.update(value=settings["seed"], visible=True), guidance_slider,
+        bool(settings["enhanced_prompt"]), settings["enhanced_prompt"], settings["prompt"], *restored,
     )
 
 
@@ -376,6 +446,14 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
                 remove = gr.Button("Remove", size="sm", min_width=90, visible=False, elem_classes="remove")
             lora_rows.append((source, file, weight, remove, gr.Markdown(elem_classes="lora-hint")))
         trigger_button = gr.Button("Add trigger words to prompt", size="sm", elem_id="add-triggers")
+    with gr.Accordion("Prompt helper", open=False, elem_id="helper-panel"):
+        enhance = gr.Checkbox(False, label="Enhance my prompt", info="Generate rewrites your prompt with more detail")
+        enhanced = gr.Textbox(
+            label="Enhanced prompt", info="Used for the image, and yours to edit. Changing your own prompt replaces it.",
+            lines=4, max_lines=10, visible=False, elem_id="enhanced",
+        )
+        enhanced_for = gr.State("")  # the prompt it was written for
+        write_button = gr.Button(WRITE, size="sm", visible=False, elem_id="write")
     with gr.Accordion("Advanced", open=False, elem_id="advanced"):
         random_seed = gr.Checkbox(True, label="Random seed", info="Untick to repeat an image or compare settings")
         seed = gr.Number(0, label="Seed", precision=0, minimum=0, maximum=MAX_SEED, visible=False, elem_id="seed")
@@ -407,15 +485,17 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     view = [result, grid, info, back, full_size, seed_button, reuse, download, strip, batch_style]
     controls = [
         prompt, model, aspect, width, height, count, quality, custom_steps, styles, random_seed, seed, guidance,
+        enhance, enhanced, enhanced_for,
         *[control for source, file, weight, *_ in lora_rows for control in (source, file, weight)],
     ]
     buttons = [generate_button, stop_button, ticker, progress_style]
     quick = {"show_progress": "hidden", "api_visibility": "private"}
 
+    # Workers are separate on ZeroGPU; elsewhere everyone shares one GPU.
+    on_gpu = {"concurrency_id": "gpu", "concurrency_limit": 4 if runtime.ON_ZEROGPU else 1}
+
     creating = generate_button.click(begin, session, [*buttons, session], queue=False, **quick).then(
-        create, [session, *controls], view, **quick,
-        # Workers are separate on ZeroGPU; elsewhere everyone shares one GPU.
-        concurrency_limit=4 if runtime.ON_ZEROGPU else 1,
+        create, [session, *controls], [*view, enhanced, enhanced_for], **quick, **on_gpu,
     )
     # Gradio 6.34 doesn't run `then` after an error, so each outcome is handled separately.
     creating.success(finish, session, [*buttons, *view], queue=False, **quick)
@@ -431,7 +511,14 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     )
     # `input` is only the visitor's own choice, so that Reuse settings isn't overwritten by the defaults.
     model.input(model_controls, model, [custom_steps, guidance], queue=False, **quick)
-    gr.on([prompt.change, styles.change], preview_prompt, [prompt, styles], final_prompt, trigger_mode="always_last", queue=False, **quick)
+    gr.on(
+        [control.change for control in (prompt, styles, enhance, enhanced)], preview_prompt,
+        [prompt, styles, enhance, enhanced, enhanced_for], final_prompt, trigger_mode="always_last", queue=False, **quick,
+    )
+    enhance.change(lambda on: [gr.update(visible=on)] * 2, enhance, [enhanced, write_button], queue=False, **quick)
+    write_button.click(
+        write_now, [prompt, *[row[0] for row in lora_rows]], [write_button, enhanced, enhanced_for], **quick, **on_gpu,
+    )
     random_seed.change(lambda on: gr.update(visible=not on), random_seed, seed, queue=False, **quick)
     for source, file, weight, remove, hint in lora_rows:
         # `file` is passed so that Reuse settings keeps the file it restored.

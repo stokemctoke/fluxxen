@@ -29,6 +29,20 @@ lora_bases:
     - black-forest-labs/FLUX.1-schnell
     - black-forest-labs/FLUX.1-Krea-dev
 
+# Writes the enhanced prompt. Any small instruct model that transformers can load should work.
+prompt_helper:
+  repo: Qwen/Qwen3.5-2B
+  revision: 15852e8c16360a2fea060d615a32b45270f8a8fc
+  instructions: >-
+    You write prompts for an image generator. Rewrite the user's idea as one clear description of a single,
+    believable image, in 50 to 90 words of plain English sentences. Start with the subject. Keep everything the user
+    asked for: the subject, the number of things, colours, names, medium and any text in quotes. Copy unusual or
+    made-up words exactly as they are, because they have a special meaning to the generator. Then add detail that
+    belongs in that scene: the setting, the light, the camera angle or composition, colours and textures. Don't
+    invent extra people, objects that don't belong, written words, or facts about a person such as their skin
+    colour. Describe only what can be seen, never sounds, smells or feelings. If something should be absent, leave it
+    out without mentioning it. Reply with the description only.
+
 models:
   flux1-schnell:
     name: FLUX.1 Schnell

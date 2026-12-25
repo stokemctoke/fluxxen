@@ -38,6 +38,7 @@ MODELS = {key: Model(key=key, **values) for key, values in _config["models"].ite
 DEFAULT_MODEL = _config["default"]
 SHARED = _config["shared"]
 LORA_BASES = _config["lora_bases"]
+PROMPT_HELPER = _config["prompt_helper"]
 ZEROGPU_PLAN = MemoryPlan(**_config["zerogpu"])
 
 
