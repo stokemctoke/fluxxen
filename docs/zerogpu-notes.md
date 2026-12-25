@@ -1,5 +1,8 @@
 # ZeroGPU notes (M0)
 
+**Update, 2026-12-25:** the Space now loads Q6 copies of Schnell, Dev and FLUX.1 Krea together, about 40 GB with
+the shared parts. Three Q8 copies would pass the 45 GB limit below. Stoke saw no loss of quality with Q6.
+
 **Recommendation: load Q8 copies of Schnell and Dev together (`both`).** Switching moves no weights, both
 models fit with about 10 GB to spare, and Stoke rated the image quality excellent. The full-size modes
 (`swap`, `cpu`, `single`) were not measured, because `both` already removes the problem they work around.

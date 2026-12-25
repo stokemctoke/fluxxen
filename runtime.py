@@ -13,7 +13,7 @@ try:
 except ImportError:
     spaces = None
 
-from engine.models import BEST_PLAN, plan_for
+from engine.models import ZEROGPU_PLAN, plan_for
 
 ROOT = Path(__file__).parent
 ON_SPACE = bool(os.getenv("SPACE_ID"))
@@ -38,7 +38,7 @@ def _driver_sees_gpu():
 def memory_plan():
     """Which copy of the model to load, and how, to suit this GPU."""
     if ON_ZEROGPU or DRY_RUN:
-        return BEST_PLAN
+        return ZEROGPU_PLAN
     import torch
 
     if not torch.cuda.is_available():

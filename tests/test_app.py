@@ -18,7 +18,7 @@ import launch
 import runtime
 from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
-from engine.models import BEST_PLAN, CONFIG, DEFAULT_MODEL, MODELS, SHARED, MemoryPlan
+from engine.models import CONFIG, DEFAULT_MODEL, MODELS, SHARED, ZEROGPU_PLAN, MemoryPlan
 from engine.presets import ASPECTS, CUSTOM, DEFAULT_ASPECT, DEFAULT_QUALITY, QUALITIES, fit_size, steps_for
 from engine.styles import STYLES, apply_styles
 from ui import theme
@@ -153,10 +153,10 @@ def test_memory_plan_suits_the_card(monkeypatch, total_gb, env, expected):
     assert runtime.memory_plan() == expected
 
 
-def test_zerogpu_always_uses_the_best_copy(monkeypatch):
+def test_zerogpu_uses_its_own_plan(monkeypatch):
     monkeypatch.setattr(runtime, "ON_ZEROGPU", True)
     monkeypatch.setenv("FLUXXEN_COPY", "Q5")
-    assert runtime.memory_plan() == BEST_PLAN
+    assert runtime.memory_plan() == ZEROGPU_PLAN
 
 
 def test_shapes_suit_every_model():
@@ -259,7 +259,7 @@ def test_fixed_seed_is_used():
     assert [item["settings"]["seed"] for item in session.items()] == [42, 43]
 
 
-@pytest.mark.parametrize("model, asked, used", [("flux1-dev", 5, 5), ("flux1-dev", 99, 10), ("flux1-dev", None, 3.5), ("flux1-schnell", 5, 0)])
+@pytest.mark.parametrize("model, asked, used", [("flux1-dev", 5, 5), ("flux1-dev", 99, 10), ("flux1-dev", None, 3.5), ("flux1-krea-dev", None, 4.5), ("flux1-schnell", 5, 0)])
 def test_guidance_suits_the_model(model, asked, used):
     session = create("a cat", model_key=model, guidance=asked)
     assert session.shown()["settings"]["guidance"] == used
@@ -269,6 +269,7 @@ def test_guidance_suits_the_model(model, asked, used):
     "choices",
     [
         dict(model_key="flux1-dev", aspect="Portrait 2:3", quality="Quality", styles=["Anime"], guidance=6.0, count=3),
+        dict(model_key="flux1-krea-dev"),
         dict(model_key="flux1-dev", aspect=CUSTOM, width=640, height=960, quality=CUSTOM, custom_steps=33),
         dict(model_key="flux1-schnell"),
     ],

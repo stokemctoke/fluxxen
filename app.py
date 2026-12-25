@@ -268,7 +268,7 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
         random_seed = gr.Checkbox(True, label="Random seed", info="Untick to repeat an image or compare settings")
         seed = gr.Number(0, label="Seed", precision=0, minimum=0, maximum=MAX_SEED, visible=False, elem_id="seed")
         guidance = gr.Slider(
-            1, 10, value=3.5, step=0.1, label="Guidance", info="How closely to follow the prompt. Dev only.",
+            1, 10, value=3.5, step=0.1, label="Guidance", info="How closely to follow the prompt",
             visible=MODELS[DEFAULT_MODEL].guidance_range is not None, elem_id="guidance",
         )
     with gr.Column(elem_id="stage"):

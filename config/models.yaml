@@ -12,6 +12,10 @@ memory:
   - {at_least: 14, copy: Q6, low_vram: true}   # 11.3 GiB peak on a 3060
   - {at_least: 0, copy: Q5, low_vram: true}    # 9.5 GiB peak on a 3060
 
+# On ZeroGPU every model is loaded at startup, so they must fit together: three Q6 models and the shared
+# parts are about 40 GB. Above about 45 GB, Hugging Face switches to a GPU size that costs twice the quota.
+zerogpu: {copy: Q6, low_vram: false}
+
 # Text encoders and VAE. The same files as in the gated FLUX.1 repos, without the gate.
 shared:
   flux1:
@@ -54,6 +58,31 @@ models:
     max_steps: 60
     max_megapixels: 2.0
     guidance: 3.5
+    guidance_range: [1.0, 10.0]
+    max_sequence_length: 512
+    seconds_per_step: 1.0
+    scheduler:
+      shift: 3.0
+      use_dynamic_shifting: true
+      base_shift: 0.5
+      max_shift: 1.15
+      base_image_seq_len: 256
+      max_image_seq_len: 4096
+
+  flux1-krea-dev:
+    name: FLUX.1 Krea
+    family: flux1
+    licence: Non-commercial
+    repo: QuantStack/FLUX.1-Krea-dev-GGUF
+    files:
+      Q8: flux1-krea-dev-Q8_0.gguf
+      Q6: flux1-krea-dev-Q6_K.gguf
+      Q5: flux1-krea-dev-Q5_K_S.gguf
+    revision: b17b5df266ee23dcdea70e027173002aac36a1c8
+    steps: {Speed: 20, Balanced: 28, Quality: 50}
+    max_steps: 60
+    max_megapixels: 2.0
+    guidance: 4.5  # from the model card
     guidance_range: [1.0, 10.0]
     max_sequence_length: 512
     seconds_per_step: 1.0

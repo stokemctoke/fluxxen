@@ -11,6 +11,7 @@ startup_duration_timeout: 1h
 models:
   - city96/FLUX.1-schnell-gguf
   - city96/FLUX.1-dev-gguf
+  - QuantStack/FLUX.1-Krea-dev-GGUF
   - ostris/Flex.1-alpha
 ---
 
@@ -21,14 +22,14 @@ A Fooocus inspired clean and minimalist UI for the Flux series of models.
 ## IN PROGRESS
 
 The first aim of the project is to get T2I working with the original Flux 1 Dev and Schnell models.
-Schnell is the default. Dev is in the Setup panel.
+Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natural photos, are in the Setup panel.
 
 | Milestone | Status |
 |---|---|
-| M0. Test model switching on Hugging Face ZeroGPU | Done: load both models together as Q8 copies |
+| M0. Test model switching on Hugging Face ZeroGPU | Done: load the models together at startup |
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
-| M3. Styles and advanced settings | Built and tested in dry-run mode, not yet run on a GPU |
+| M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
 | M4. LoRAs | Not started |
 | M5. Prompt helper | Not started |
 | M6. Local and rented GPU release | Not started |
@@ -40,14 +41,14 @@ Schnell is the default. Dev is in the Setup panel.
 - **Download** gives you a PNG with its settings stored inside.
 - **Stop** ends the job after the step it is on. In a batch, images that are already finished are kept.
 - **Setup** opens the main choices:
-  - **Model:** Schnell (fast) or Dev (slower, non-commercial licence).
+  - **Model:** Schnell (fast), Dev or Krea (both slower, non-commercial licence).
   - **Shape:** square, portrait, landscape, or a custom size up to 2 megapixels.
-  - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev.
-    Custom lets you choose up to 12 for Schnell and 60 for Dev.
+  - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev and Krea.
+    Custom lets you choose up to 12 for Schnell and 60 for the others.
   - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
 - **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see
   the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
-- **Advanced** has the seed, for repeating an image, and guidance, which only Dev uses.
+- **Advanced** has the seed, for repeating an image, and guidance, which Dev and Krea use.
 - **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
   [ui/theme.py](ui/theme.py).
@@ -85,13 +86,13 @@ Times are for one 1024×1024 Schnell image. Low-memory mode keeps the models in 
 each part to the GPU when it is needed. Q6 also runs on the 3060, but its 11.3 GiB peak leaves little room.
 
 Outside ZeroGPU, one model is loaded at a time. The first image after switching takes longer, and the first
-use of Dev downloads it (about 13 GB for Q8). Larger custom sizes also need more memory than the table shows.
+use of Dev or Krea downloads it (about 13 GB for Q8). Larger custom sizes also need more memory than the table shows.
 
 ## Run it on Vast.ai
 
 Works on an RTX 5090 whose driver supports CUDA 12.8. A one-line start comes with M6.
 
-1. Make a template with a plain Ubuntu or Vast.ai base image, Jupyter + SSH access and at least **60 GB** of
+1. Make a template with a plain Ubuntu or Vast.ai base image, Jupyter + SSH access and at least **80 GB** of
    disk. Paste [scripts/vast-setup.sh](scripts/vast-setup.sh) in as the on-start script.
 2. Rent a machine with one NVIDIA GPU (**32 GB** for full speed, 12 GB at least) and a CUDA version of **12.8 or higher**. That
    version comes from the machine's driver, so choosing a different Docker image doesn't change it.
@@ -110,14 +111,15 @@ To avoid the public link, leave out `--share`. Then run Vast.ai's SSH command **
 
 ## Hugging Face Space
 
-Runs on ZeroGPU with the Q8 copy in normal mode. An image took between 6 and 24 seconds, with the first run
-the slowest. That includes waiting for a GPU, so it varies.
+Runs on ZeroGPU in normal mode, with Q6 copies so that Schnell, Dev and Krea all fit on the GPU together.
+With the Q8 copies used before, a Schnell image took between 6 and 24 seconds, with the first run the slowest.
+That includes waiting for a GPU, so it varies.
 
 Never accept the "Update Gradio" prompt. It changes `sdk_version`, which must match `requirements.txt`.
 
 ## Licences
 
-FLUX.1 Schnell is Apache-2.0. FLUX.1 Dev is for non-commercial use only, whichever copy is used.
+FLUX.1 Schnell is Apache-2.0. FLUX.1 Dev and FLUX.1 Krea are for non-commercial use only, whichever copy is used.
 
 ## More
 

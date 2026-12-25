@@ -37,7 +37,7 @@ _config = yaml.safe_load((CONFIG / "models.yaml").read_text(encoding="utf-8"))
 MODELS = {key: Model(key=key, **values) for key, values in _config["models"].items()}
 DEFAULT_MODEL = _config["default"]
 SHARED = _config["shared"]
-BEST_PLAN = MemoryPlan(copy="Q8", low_vram=False)
+ZEROGPU_PLAN = MemoryPlan(**_config["zerogpu"])
 
 
 def plan_for(total_gb):
