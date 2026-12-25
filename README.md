@@ -30,8 +30,8 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
 | M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
-| M4. LoRAs | Working on a Hugging Face Space, in review |
-| M5. Prompt helper | Not started |
+| M4. LoRAs | Done: tested with three LoRAs at once on the Hugging Face Space |
+| M5. Prompt helper | In progress |
 | M6. Local and rented GPU release | Not started |
 
 ## What works now
