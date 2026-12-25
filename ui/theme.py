@@ -57,6 +57,14 @@ css = f"""
 #prompt textarea {{ font-size: 1.1rem; line-height: 1.5; }}
 #generate, #stop {{ font-family: 'Space Grotesk', sans-serif; letter-spacing: .08em;
   text-transform: uppercase; min-height: 100%; }}
+/* Stop fills with the batch's colour as steps finish. The filled part is a second, dark-on-colour copy of the
+   button laid over the first, so the word stays readable where the edge crosses it. */
+#stop {{ position: relative; overflow: hidden; background: {PANEL}; color: {TEXT};
+  border: {BATCH_BORDER} solid var(--job, #4A4A4A); }}
+#stop:hover {{ background: #3A3A3A; }}
+#stop::after {{ content: "Stop"; content: "Stop" / ""; position: absolute; inset: 0; display: flex;
+  align-items: center; justify-content: center; background: var(--job, transparent); color: {BACKGROUND};
+  clip-path: inset(0 calc(100% - var(--made, 0%)) 0 0); transition: clip-path .3s ease-out; }}
 
 /* The box fits closely round the image, which is never taller than --tallest. Hugging Face shows the app in a
    frame that grows with the page, so vh alone would let the image and the frame stretch each other. */
@@ -75,7 +83,7 @@ css = f"""
 #history .thumbnail-item {{ border: {BATCH_BORDER} solid transparent; box-shadow: none; }}
 @keyframes fluxxen-wait {{ 50% {{ opacity: .45; }} }}
 @media (prefers-reduced-motion: reduce) {{ #batch img {{ animation: none !important; }} }}
-#batch-style {{ position: absolute; height: 0; overflow: hidden; }}
+#batch-style, #progress-style {{ position: absolute; height: 0; overflow: hidden; }}
 #fluxxen-full {{ position: fixed; inset: 0; z-index: 9999; overflow: auto; display: flex; background: {BACKGROUND}; }}
 #fluxxen-full img {{ margin: auto; max-width: none; flex: none; cursor: zoom-out; }}
 #setup input[type=radio]:checked {{ background-color: {ACCENT_2} !important; border-color: {ACCENT_2} !important; }}
@@ -85,6 +93,7 @@ css = f"""
 .lora-hint {{ padding: 0 12px; }}
 .lora-hint:not(:has(p)) {{ display: none; }}
 #loras-panel .wrap:has(> .wrap-inner), #loras-panel input[type=number] {{ background: {BACKGROUND}; }}
+.lora .remove {{ align-self: flex-end; flex: 0 0 auto; border: 1px solid #4A4A4A; }}
 #add-triggers {{ align-self: flex-start; max-width: 260px; border: 1px solid #4A4A4A; }}
 #info {{ align-self: center; }}
 #info p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {MUTED}; }}
@@ -117,7 +126,14 @@ def batch_css(session):
         waiting = f"#batch .gallery-item:nth-child(n+{len(session.batch.items) + 1})"
         rules.append(f"{waiting} {{ pointer-events: none; }}")
         rules.append(f"{waiting} img {{ animation: fluxxen-wait 1.8s ease-in-out infinite; }}")
+    if running := session.running():
+        rules.append(f"#stop {{ --job: {BATCH_COLOURS[running.colour % len(BATCH_COLOURS)]}; }}")
     return f"<style>{' '.join(rules)}</style>"
+
+
+def progress_css(fraction):
+    """How much of the Stop button is filled."""
+    return f"<style>#stop {{ --made: {min(fraction, 1):.1%}; }}</style>"
 
 
 # Dark mode keeps the palette the same everywhere, including when the app is embedded.

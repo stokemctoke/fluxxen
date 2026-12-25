@@ -13,7 +13,9 @@ from uuid import uuid4
 import gradio as gr
 from PIL import Image
 
-from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds, generate, generate_placeholder
+from engine.generate import (
+    MAX_SEED, GenerationRequest, estimate_seconds, generate, generate_placeholder, note_step,
+)
 from engine import loras
 from engine.metadata import describe, save_png
 from engine.models import DEFAULT_MODEL, MODELS
@@ -36,16 +38,18 @@ if runtime.is_public_space():
 
 
 @runtime.gpu(duration=estimate_seconds)
-def generate_on_gpu(request, stop_file):
-    return generate(request, manager, stop_file)
+def generate_on_gpu(request, stop_file, steps_file):
+    return generate(request, manager, stop_file, steps_file)
 
 
-def make_image(request, stop_file):
+def make_image(request, stop_file, steps_file):
     if runtime.DRY_RUN:
-        time.sleep(1)
+        for _ in range(request.steps):
+            time.sleep(2 / request.steps)
+            note_step(steps_file)
         return generate_placeholder(request)
     try:
-        return generate_on_gpu(request, stop_file)
+        return generate_on_gpu(request, stop_file, steps_file)
     except Exception as error:
         if "OutOfMemory" in type(error).__name__:
             raise gr.Error("The GPU ran out of memory. Try a smaller image.") from error
@@ -68,21 +72,26 @@ def get_lora(source, file, weight, model_key):
         raise gr.Error(str(error), print_exception=False) from error
 
 
+NO_FILE = gr.update(choices=[], value=None, visible=False)
+EMPTY_SLOT = (None, NO_FILE, 1.0)  # source, file, weight
+
+
 def look_up_lora(source, file=None):
-    """After a LoRA is chosen: its files to pick from, and what to know about it."""
+    """After a LoRA is chosen: its files to pick from, what to know about it, and its Remove button."""
     if not (source or "").strip():
-        return gr.update(choices=[], value=None, visible=False), ""
+        return NO_FILE, "", gr.update(visible=False)
+    remove = gr.update(visible=True)
     try:
         name, typed = loras.parse_source(source)
         found = loras.find(name)
     except loras.LoraError as error:
-        return gr.update(choices=[], value=None, visible=False), f"⚠ {error}"
+        return NO_FILE, f"⚠ {error}", remove
     file = next((f for f in (file, typed) if f in found.files), found.best_file)
     trigger = found.trigger.replace("`", "")[:200]
     hint = f"Trigger words: `{trigger}`" if trigger else "No trigger words listed."
     if found.base and not any(base in bases for bases in loras.LORA_BASES.values() for base in found.base):
         hint = f"⚠ Made for `{found.base[0].replace('`', '')[:100]}`, so it may not fit."
-    return gr.update(choices=sorted(found.files), value=file, visible=len(found.files) > 1), hint
+    return gr.update(choices=sorted(found.files), value=file, visible=len(found.files) > 1), hint, remove
 
 
 def add_triggers(prompt, *sources):
@@ -111,7 +120,8 @@ def create(
     model = MODELS[model_key]
     size = size_for(aspect, width, height, model.max_megapixels)
     stop_file = runtime.stop_file(session.job)
-    batch = session.start(count, size, f"{model.name} {plan.copy}")
+    steps = steps_for(model, quality, custom_steps)
+    batch = session.start(count, size, f"{model.name} {plan.copy}", steps)
 
     if manager and not manager.is_loaded(model.key):
         session.status = f"Loading {model.name}. The first time, this is a large download…"
@@ -131,7 +141,7 @@ def create(
         model=model.key,
         width=size[0],
         height=size[1],
-        steps=steps_for(model, quality, custom_steps),
+        steps=steps,
         guidance=guidance_for(model, guidance),
         seed=random.randint(0, MAX_SEED) if random_seed or seed is None else int(seed),
         count=count,
@@ -145,7 +155,7 @@ def create(
         yield render(session)
 
         started = time.perf_counter()
-        image = make_image(request, str(stop_file))
+        image = make_image(request, str(stop_file), str(runtime.steps_file(session.job)))
         seconds = time.perf_counter() - started
         if image is None or stop_file.exists():
             return
@@ -259,7 +269,7 @@ def reuse_settings(session):
             file = gr.update(choices=[lora["file"]], value=lora["file"], visible=True)
             restored += [lora["source"], file, lora["weight"]]
         else:
-            restored += [None, gr.update(choices=[], value=None, visible=False), 1.0]
+            restored += EMPTY_SLOT
     gr.Info("Settings restored. Generate will make this image again.")
     return (
         settings["prompt"], model.key, aspect, *size, 1, quality, steps_slider, settings["styles"],
@@ -275,7 +285,16 @@ def forget(session):
 
 
 def running(active):
-    return gr.update(visible=not active), gr.update(visible=active)
+    """The buttons, the timer that fills Stop, and an empty Stop to start from."""
+    return gr.update(visible=not active), gr.update(visible=active), gr.update(active=active), theme.progress_css(0)
+
+
+def show_progress(session):
+    batch = session.running()
+    if not batch or not batch.steps:
+        return theme.progress_css(0)
+    done = max(runtime.steps_done(batch.id), len(batch.items) * batch.steps)
+    return theme.progress_css(done / (batch.steps * batch.count))
 
 
 def begin(session):
@@ -301,6 +320,8 @@ def stop(session):
 with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     session = gr.State(Session(), time_to_live=86400, delete_callback=forget)
     batch_style = gr.HTML(theme.batch_css(Session()), elem_id="batch-style", padding=False)
+    progress_style = gr.HTML(theme.progress_css(0), elem_id="progress-style", padding=False)
+    ticker = gr.Timer(0.5, active=False)
     gr.Markdown("# Fluxxen", elem_id="title")
     with gr.Row(equal_height=True):
         prompt = gr.Textbox(
@@ -345,11 +366,15 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
                 source = gr.Dropdown(
                     own_loras, value=None, label=f"LoRA {number}", allow_custom_value=True, scale=5, min_width=260,
                 )
-                file = gr.Dropdown([], value=None, label="File", visible=False, scale=4, min_width=220)
+                # Custom values, because the page can still send the old file just after a slot is emptied.
+                file = gr.Dropdown(
+                    [], value=None, label="File", visible=False, allow_custom_value=True, scale=4, min_width=220,
+                )
                 weight = gr.Slider(
                     -loras.MAX_WEIGHT, loras.MAX_WEIGHT, value=1.0, step=0.05, label="Weight", scale=3, min_width=200,
                 )
-            lora_rows.append((source, file, weight, gr.Markdown(elem_classes="lora-hint")))
+                remove = gr.Button("Remove", size="sm", min_width=90, visible=False, elem_classes="remove")
+            lora_rows.append((source, file, weight, remove, gr.Markdown(elem_classes="lora-hint")))
         trigger_button = gr.Button("Add trigger words to prompt", size="sm", elem_id="add-triggers")
     with gr.Accordion("Advanced", open=False, elem_id="advanced"):
         random_seed = gr.Checkbox(True, label="Random seed", info="Untick to repeat an image or compare settings")
@@ -382,9 +407,9 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     view = [result, grid, info, back, full_size, seed_button, reuse, download, strip, batch_style]
     controls = [
         prompt, model, aspect, width, height, count, quality, custom_steps, styles, random_seed, seed, guidance,
-        *[control for source, file, weight, hint in lora_rows for control in (source, file, weight)],
+        *[control for source, file, weight, *_ in lora_rows for control in (source, file, weight)],
     ]
-    buttons = [generate_button, stop_button]
+    buttons = [generate_button, stop_button, ticker, progress_style]
     quick = {"show_progress": "hidden", "api_visibility": "private"}
 
     creating = generate_button.click(begin, session, [*buttons, session], queue=False, **quick).then(
@@ -397,6 +422,8 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     creating.failure(finish, session, [*buttons, *view], queue=False, **quick)
     stop_button.click(stop, session, [*buttons, *view], cancels=creating, queue=False, **quick)
 
+    ticker.tick(show_progress, session, progress_style, queue=False, **quick)
+
     sizing = [model, aspect, width, height, quality, custom_steps]
     gr.on(
         [control.change for control in sizing], describe_setup, sizing, [setup_note, custom_size, custom_steps],
@@ -406,9 +433,10 @@ with gr.Blocks(title="Fluxxen", delete_cache=(3600, 86400)) as demo:
     model.input(model_controls, model, [custom_steps, guidance], queue=False, **quick)
     gr.on([prompt.change, styles.change], preview_prompt, [prompt, styles], final_prompt, trigger_mode="always_last", queue=False, **quick)
     random_seed.change(lambda on: gr.update(visible=not on), random_seed, seed, queue=False, **quick)
-    for source, file, weight, hint in lora_rows:
+    for source, file, weight, remove, hint in lora_rows:
         # `file` is passed so that Reuse settings keeps the file it restored.
-        source.change(look_up_lora, [source, file], [file, hint], queue=False, **quick)
+        source.change(look_up_lora, [source, file], [file, hint, remove], queue=False, **quick)
+        remove.click(lambda: EMPTY_SLOT, None, [source, file, weight], queue=False, **quick)
     trigger_button.click(add_triggers, [prompt, *[row[0] for row in lora_rows]], prompt, queue=False, **quick)
     seed_button.click(use_seed, session, [random_seed, seed], queue=False, **quick)
     reuse.click(reuse_settings, session, controls, queue=False, **quick)

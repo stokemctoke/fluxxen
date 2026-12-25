@@ -78,12 +78,24 @@ def is_public_space():
         return True
 
 
-_stops = Path(tempfile.mkdtemp(prefix="fluxxen-stop-"))
+_jobs = Path(tempfile.mkdtemp(prefix="fluxxen-jobs-"))
 
 
 def stop_file(job):
     """Creating this file tells the GPU to give up on a job. See `generate`."""
-    return _stops / job
+    return _jobs / job
+
+
+def steps_file(job):
+    """The GPU adds a byte to this file after every step, so its size is the number of steps done."""
+    return _jobs / f"{job}.steps"
+
+
+def steps_done(job):
+    try:
+        return steps_file(job).stat().st_size
+    except FileNotFoundError:
+        return 0
 
 
 _space_outputs = None

@@ -45,7 +45,7 @@ class Stopped(Exception):
     pass
 
 
-def estimate_seconds(request, stop_file=None):
+def estimate_seconds(request, stop_file=None, steps_file=None):
     """GPU time to reserve on ZeroGPU for one image. Shorter reservations wait less in the queue."""
     megapixels = request.width * request.height / 1024**2
     # Time grows faster than the number of pixels.
@@ -54,16 +54,23 @@ def estimate_seconds(request, stop_file=None):
     return round(OVERHEAD_SECONDS + LORA_SECONDS * len(request.loras) + request.steps * step_time + 1)
 
 
-def generate(request, manager, stop_file=None):
-    """Make one image, or return None if `stop_file` appears first.
+def note_step(steps_file):
+    with open(steps_file, "ab") as file:
+        file.write(b".")
 
-    A file works everywhere: on ZeroGPU this runs in another process, which can't see our variables.
+
+def generate(request, manager, stop_file=None, steps_file=None):
+    """Make one image, or return None if `stop_file` appears first. `steps_file` grows by a byte per step.
+
+    Files work everywhere: on ZeroGPU this runs in another process, which can't see our variables.
     """
     import torch
 
     def check(pipe=None, step=None, timestep=None, kwargs=None):
         if stop_file and Path(stop_file).exists():
             raise Stopped
+        if step is not None and steps_file:
+            note_step(steps_file)
         return kwargs or {}
 
     with manager.lock:

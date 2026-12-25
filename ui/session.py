@@ -14,6 +14,7 @@ class Batch:
     count: int
     size: tuple
     model_name: str
+    steps: int = 0  # for each image
     items: list = field(default_factory=list)
     running: bool = True
 
@@ -39,12 +40,16 @@ class Session:
         """Every image in history order: newest batch first, then 1 to 4 within it."""
         return [item for batch in self.batches for item in batch.items]
 
-    def start(self, count, size, model_name):
+    def start(self, count, size, model_name, steps=0):
         colour = self.batches[0].colour + 1 if self.batches else 0
-        self.batch = Batch(self.job, colour, count, size, model_name)
+        self.batch = Batch(self.job, colour, count, size, model_name, steps)
         self.item = None
         self.batches.insert(0, self.batch)
         return self.batch
+
+    def running(self):
+        """The batch being made, which may not be the one on screen."""
+        return next((batch for batch in self.batches if batch.running), None)
 
     def finish(self):
         """Close the current job, whether it completed, failed or was stopped."""

@@ -231,6 +231,21 @@ def test_stop_button_leaves_a_message_for_the_gpu():
     assert runtime.stop_file(session.job).exists()
 
 
+def test_stop_fills_as_steps_finish(monkeypatch):
+    session, filled = Session(), []
+
+    def make_image(request, stop_file, steps_file):
+        for _ in range(request.steps):
+            app.note_step(steps_file)
+            filled.append(float(re.search(r"--made: ([\d.]+)%", app.show_progress(session))[1]))
+        return app.generate_placeholder(request)
+
+    monkeypatch.setattr(app, "make_image", make_image)
+    create("a cat", session, count=2)
+    assert filled == [12.5, 25, 37.5, 50, 62.5, 75, 87.5, 100]
+    assert "--made: 0.0%" in app.show_progress(session)  # empty again once the job is over
+
+
 def test_opening_an_older_image_survives_a_running_batch():
     session = create("one", count=2)
     app.begin(session)
@@ -345,7 +360,8 @@ def test_lora_problems_are_explained(slots):
 
 
 def test_lora_details_are_shown():
-    files, hint = app.look_up_lora("me/many")
+    files, hint, remove = app.look_up_lora("me/many")
+    assert remove["visible"] and not app.look_up_lora(None)[2]["visible"]
     assert files["value"] == "many_000003000.safetensors" and files["visible"]
     assert "M4NY" in hint
     assert app.look_up_lora("me/many", "many_000000500.safetensors")[0]["value"] == "many_000000500.safetensors"

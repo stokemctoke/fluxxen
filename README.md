@@ -30,7 +30,7 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
 | M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
-| M4. LoRAs | Built and tested with placeholder images, not yet run on a GPU |
+| M4. LoRAs | Working on a Hugging Face Space, in review |
 | M5. Prompt helper | Not started |
 | M6. Local and rented GPU release | Not started |
 
@@ -40,6 +40,7 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 - Each image shows its seed, model and time. Click a thumbnail to bring back an earlier one.
 - **Download** gives you a PNG with its settings stored inside.
 - **Stop** ends the job after the step it is on. In a batch, images that are already finished are kept.
+  The button fills with the batch's colour as steps finish.
 - **Setup** opens the main choices:
   - **Model:** Schnell (fast), Dev or Krea (both slower, non-commercial licence).
   - **Shape:** square, portrait, landscape, or a custom size up to 2 megapixels.
@@ -48,7 +49,8 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
   - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
 - **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see
   the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
-- **LoRAs** adds up to three FLUX.1 LoRAs, each with a weight from -2 to 2 (see below).
+- **LoRAs** adds up to three FLUX.1 LoRAs, each with a weight from -2 to 2 (see below). **Remove**
+  empties a slot.
 - **Advanced** has the seed, for repeating an image, and guidance, which Dev and Krea use.
 - **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
