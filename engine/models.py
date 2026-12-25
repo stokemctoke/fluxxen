@@ -37,6 +37,7 @@ _config = yaml.safe_load((CONFIG / "models.yaml").read_text(encoding="utf-8"))
 MODELS = {key: Model(key=key, **values) for key, values in _config["models"].items()}
 DEFAULT_MODEL = _config["default"]
 SHARED = _config["shared"]
+LORA_BASES = _config["lora_bases"]
 ZEROGPU_PLAN = MemoryPlan(**_config["zerogpu"])
 
 

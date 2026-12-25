@@ -62,6 +62,22 @@ def memory_plan():
     return plan
 
 
+def is_public_space():
+    """Whether anyone can open this Space. If Hugging Face can't say, assume they can."""
+    if not ON_SPACE:
+        return False
+    from huggingface_hub import HfApi
+    from huggingface_hub.errors import RepositoryNotFoundError
+
+    try:
+        HfApi(token=False).space_info(os.environ["SPACE_ID"])
+        return True
+    except RepositoryNotFoundError:
+        return False  # hidden from anyone who isn't signed in
+    except Exception:
+        return True
+
+
 _stops = Path(tempfile.mkdtemp(prefix="fluxxen-stop-"))
 
 

@@ -9,3 +9,6 @@ __pycache__/
 
 # GENERATED IMAGES
 /outputs/
+
+# YOUR OWN LORAS
+/loras/

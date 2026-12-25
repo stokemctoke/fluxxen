@@ -22,6 +22,13 @@ shared:
     repo: ostris/Flex.1-alpha
     revision: 5dd0b1bc2a9421b891abcf7c9218993f696dd550
 
+# Models whose LoRAs work here, by family. Used to list your own LoRAs and to explain a mismatch.
+lora_bases:
+  flux1:
+    - black-forest-labs/FLUX.1-dev
+    - black-forest-labs/FLUX.1-schnell
+    - black-forest-labs/FLUX.1-Krea-dev
+
 models:
   flux1-schnell:
     name: FLUX.1 Schnell

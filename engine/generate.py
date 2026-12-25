@@ -13,6 +13,10 @@ MAX_SEED = 2**32 - 1
 # ZeroGPU time besides the steps: moving weights to a fresh worker, text encoding, decoding.
 OVERHEAD_SECONDS = 12
 
+# Each LoRA takes time to load and slows every step. Cautious guesses until measured.
+LORA_SECONDS = 4
+LORA_SLOWDOWN = 0.25
+
 
 @dataclass(frozen=True)
 class GenerationRequest:
@@ -25,6 +29,7 @@ class GenerationRequest:
     seed: int
     count: int = 1
     styles: tuple = ()
+    loras: tuple = ()
 
     @property
     def final_prompt(self):
@@ -45,7 +50,8 @@ def estimate_seconds(request, stop_file=None):
     megapixels = request.width * request.height / 1024**2
     # Time grows faster than the number of pixels.
     step_time = MODELS[request.model].seconds_per_step * max(megapixels, 0.5) ** 1.5
-    return round(OVERHEAD_SECONDS + request.steps * step_time + 1)
+    step_time *= 1 + LORA_SLOWDOWN * len(request.loras)
+    return round(OVERHEAD_SECONDS + LORA_SECONDS * len(request.loras) + request.steps * step_time + 1)
 
 
 def generate(request, manager, stop_file=None):
@@ -64,6 +70,7 @@ def generate(request, manager, stop_file=None):
         try:
             check()
             pipe = manager.ensure(request.model)
+            manager.use_loras(request.loras)
             return pipe(
                 request.final_prompt,
                 width=request.width,

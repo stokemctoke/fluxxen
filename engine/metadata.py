@@ -25,7 +25,10 @@ def describe(request, copy):
         "guidance": request.guidance,
         "width": request.width,
         "height": request.height,
-        "loras": [],
+        "loras": [
+            {"source": lora.source, "file": lora.file, "revision": lora.revision, "weight": lora.weight}
+            for lora in request.loras
+        ],
     }
 
 

@@ -16,6 +16,7 @@ from PIL import Image
 import app
 import launch
 import runtime
+from engine import loras
 from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
 from engine.models import CONFIG, DEFAULT_MODEL, MODELS, SHARED, ZEROGPU_PLAN, MemoryPlan
@@ -32,6 +33,24 @@ def outputs(tmp_path, monkeypatch):
     return tmp_path
 
 
+REPOS = {
+    "me/many": loras.Found("me/many", {f"many_{n:09}.safetensors": 3e8 for n in (500, 3000, 1000)}, "abc", "M4NY", ("black-forest-labs/FLUX.1-dev",)),
+    "me/one": loras.Found("me/one", {"One.safetensors": 3e8, "one_000000900.safetensors": 3e8}, "def"),
+    "me/other": loras.Found("me/other", {"x.safetensors": 3e8}, "123", "xyz", ("krea/Krea-2-Raw",)),
+    "me/huge": loras.Found("me/huge", {"model.safetensors": 2e10}, "456"),
+}
+
+
+@pytest.fixture(autouse=True)
+def hugging_face(monkeypatch):
+    def find(source):
+        if source not in REPOS:
+            raise loras.LoraError(f"Can't find {source}.")
+        return REPOS[source]
+
+    monkeypatch.setattr(loras, "find", find)
+
+
 def request(**changes):
     values = dict(prompt="a cat", model=DEFAULT_MODEL, width=1024, height=1024, steps=4, guidance=0.0, seed=1)
     return GenerationRequest(**values | changes)
@@ -43,9 +62,10 @@ def create(prompt, session=None, **changes):
     app.begin(session)
     values = dict(
         model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY,
-        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None,
+        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None, loras=[],
     )
-    for _ in app.create(prompt, **values | changes, session=session):
+    *values, slots = (values | changes).values()
+    for _ in app.create(session, prompt, *values, *[value for slot in slots for value in slot]):
         pass
     app.finish(session)
     return session
@@ -214,7 +234,7 @@ def test_stop_button_leaves_a_message_for_the_gpu():
 def test_opening_an_older_image_survives_a_running_batch():
     session = create("one", count=2)
     app.begin(session)
-    job = app.create("two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None, session)
+    job = app.create(session, "two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None)
     next(job), next(job)
     old = session.items()[-1]
     session.open(old)
@@ -272,6 +292,7 @@ def test_guidance_suits_the_model(model, asked, used):
         dict(model_key="flux1-krea-dev"),
         dict(model_key="flux1-dev", aspect=CUSTOM, width=640, height=960, quality=CUSTOM, custom_steps=33),
         dict(model_key="flux1-schnell"),
+        dict(model_key="flux1-dev", loras=[("me/many", "many_000000500.safetensors", 0.8), ("me/one", None, -1.5)]),
     ],
 )
 def test_reuse_settings_makes_the_same_image(choices):
@@ -280,6 +301,69 @@ def test_reuse_settings_makes_the_same_image(choices):
     session.open(original)
     values = [v.get("value") if isinstance(v, dict) else v for v in app.reuse_settings(session)]
     app.begin(session)
-    list(app.create(*values, session))
+    list(app.create(session, *values))
     app.finish(session)
     assert session.shown()["settings"] == original["settings"]
+
+
+@pytest.mark.parametrize(
+    "typed, expected",
+    [
+        ("me/lora", ("me/lora", "")),
+        (" https://huggingface.co/me/lora/ ", ("me/lora", "")),
+        ("https://huggingface.co/me/lora/blob/main/sub/a.safetensors?download=true", ("me/lora", "sub/a.safetensors")),
+        ("me/lora/a.safetensors", ("me/lora", "a.safetensors")),
+        ("mine.safetensors", ("mine.safetensors", "mine.safetensors")),
+    ],
+)
+def test_lora_can_be_typed_in_several_ways(typed, expected):
+    assert loras.parse_source(typed) == expected
+
+
+@pytest.mark.parametrize("typed", ["", "lora", "../secrets", "https://example.com/a/b", "../../a.safetensors", "a b/c"])
+def test_other_lora_text_is_refused(typed):
+    with pytest.raises(loras.LoraError):
+        loras.choose(typed, None, 1, download=False)
+
+
+def test_the_finished_file_is_chosen():
+    assert REPOS["me/one"].best_file == "One.safetensors"
+    assert REPOS["me/many"].best_file == "many_000003000.safetensors"
+
+
+def test_loras_are_saved_and_empty_slots_skipped():
+    session = create("a cat", loras=[(None, None, 1.0), ("me/many", None, 5), ("me/one", None, 0)])
+    assert session.shown()["settings"]["loras"] == [
+        {"source": "me/many", "file": "many_000003000.safetensors", "revision": "abc", "weight": loras.MAX_WEIGHT}
+    ]
+
+
+@pytest.mark.parametrize("slots", [[("me/gone", None, 1)], [("me/huge", None, 1)], [("me/one", "no.safetensors", 1)], [("me/one", None, 1)] * 2])
+def test_lora_problems_are_explained(slots):
+    with pytest.raises(app.gr.Error):
+        create("a cat", loras=slots)
+
+
+def test_lora_details_are_shown():
+    files, hint = app.look_up_lora("me/many")
+    assert files["value"] == "many_000003000.safetensors" and files["visible"]
+    assert "M4NY" in hint
+    assert app.look_up_lora("me/many", "many_000000500.safetensors")[0]["value"] == "many_000000500.safetensors"
+    assert "Krea-2" in app.look_up_lora("me/other")[1]
+    assert app.look_up_lora("me/gone")[1].startswith("⚠")
+
+
+def test_trigger_words_are_added_once():
+    prompt = app.add_triggers("a cat", "me/many", None, "me/one")
+    assert prompt == "M4NY, a cat"
+    assert app.add_triggers(prompt, "me/many") == prompt
+
+
+def test_loras_reserve_more_gpu_time():
+    lora = loras.Lora("me/one", "One.safetensors", "", 1.0, "")
+    assert estimate_seconds(request(loras=(lora,))) > estimate_seconds(request())
+
+
+def test_the_page_recovers_after_an_error():
+    after = [d for d in app.demo.fns.values() if d.fn is not None and d.fn.__name__ == "finish"]
+    assert {(d.trigger_only_on_success, d.trigger_only_on_failure) for d in after} == {(True, False), (False, True)}

@@ -1,6 +1,7 @@
 """Loads the models and picks which one the pipeline uses."""
 
 import gc
+from pathlib import Path
 from threading import RLock
 
 from .models import CONFIG, MODELS, SHARED
@@ -20,6 +21,7 @@ class PipelineManager:
         self.keep_all = keep_all
         self.pipe = None
         self.transformers = {}
+        self.loras = []  # files loaded into the current transformer
         # Off ZeroGPU everyone shares this pipeline, so only one thread may use it at a time.
         self.lock = RLock()
 
@@ -50,6 +52,8 @@ class PipelineManager:
     def ensure(self, key):
         """Return the pipeline, set up for `key`. Loads the model if it isn't loaded."""
         with self.lock:
+            if not self.is_loaded(key) or self.pipe.transformer is not self.transformers[key]:
+                self.use_loras([])  # the next model must not inherit them
             if not self.is_loaded(key):
                 self._replace_with(key)
             if self.pipe.transformer is not self.transformers[key]:
@@ -57,6 +61,32 @@ class PipelineManager:
                 self._place()
             self.pipe.scheduler = self._scheduler(key)
             return self.pipe
+
+    def use_loras(self, loras):
+        """Apply exactly these LoRAs to the current model, and remove any others."""
+        with self.lock:
+            files = [lora.path for lora in loras]
+            if files != self.loras:
+                if self.low_vram:
+                    self.pipe.remove_all_hooks()
+                try:
+                    if self.loras:
+                        self.pipe.unload_lora_weights()
+                    self.loras = []
+                    for number, file in enumerate(files):
+                        self.loras = files[: number + 1]  # before loading, so that a failure is cleaned up too
+                        path = Path(file)
+                        self.pipe.load_lora_weights(
+                            str(path.parent), weight_name=path.name, adapter_name=f"lora{number}", local_files_only=True
+                        )
+                except Exception:
+                    self.pipe.unload_lora_weights()
+                    self.loras = []
+                    raise
+                finally:
+                    self._place()
+            if loras:
+                self.pipe.set_adapters([f"lora{number}" for number in range(len(loras))], [lora.weight for lora in loras])
 
     def release(self):
         """After an interrupted image, move offloaded parts back off the GPU."""

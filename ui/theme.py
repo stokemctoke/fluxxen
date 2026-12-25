@@ -81,6 +81,11 @@ css = f"""
 #setup input[type=radio]:checked {{ background-color: {ACCENT_2} !important; border-color: {ACCENT_2} !important; }}
 #setup input[type=number], #advanced input[type=number], #final-prompt textarea {{ background: {BACKGROUND}; }}
 #setup-note p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {WARNING}; }}
+#loras-note p, .lora-hint p {{ font-size: .85rem; color: {MUTED}; }}
+.lora-hint {{ padding: 0 12px; }}
+.lora-hint:not(:has(p)) {{ display: none; }}
+#loras-panel .wrap:has(> .wrap-inner), #loras-panel input[type=number] {{ background: {BACKGROUND}; }}
+#add-triggers {{ align-self: flex-start; max-width: 260px; border: 1px solid #4A4A4A; }}
 #info {{ align-self: center; }}
 #info p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {MUTED}; }}
 #actions {{ gap: 8px; flex-wrap: wrap; }}

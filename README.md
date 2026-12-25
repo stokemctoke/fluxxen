@@ -30,7 +30,7 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 | M1. Minimal app: prompt, Generate, image, history | Done: runs on rented GPUs and as a Hugging Face Space |
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
 | M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
-| M4. LoRAs | Not started |
+| M4. LoRAs | Built and tested with placeholder images, not yet run on a GPU |
 | M5. Prompt helper | Not started |
 | M6. Local and rented GPU release | Not started |
 
@@ -48,6 +48,7 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
   - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
 - **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see
   the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
+- **LoRAs** adds up to three FLUX.1 LoRAs, each with a weight from -2 to 2 (see below).
 - **Advanced** has the seed, for repeating an image, and guidance, which Dev and Krea use.
 - **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
@@ -108,6 +109,19 @@ cd /workspace/fluxxen && ~/.local/bin/uv run --no-project launch.py --share
 
 To avoid the public link, leave out `--share`. Then run Vast.ai's SSH command **on your own computer** with
 `-L 7860:127.0.0.1:7860` added to the end, and open http://127.0.0.1:7860.
+
+## LoRAs
+
+LoRAs made for FLUX.1 Dev, Schnell or Krea work with all three models, though they look best on the one they were
+made for. Type `owner/name` or paste a Hugging Face link. If a repo holds several files, Fluxxen picks the finished
+one and lets you choose another. LoRAs that don't fit the model are refused.
+
+- **Your own private LoRAs** need a Hugging Face token with **read** access, given as `HF_TOKEN`. They then appear
+  in the list. On a Space, add it under **Settings > Variables and secrets** as a **secret**. Elsewhere, set it
+  before starting the app: `export HF_TOKEN=...`
+- **Anyone who can open the page can use and see the names of your private LoRAs** while the token is set. A public
+  Space ignores the token for this reason, but `--share` and `--listen` do not.
+- **Files on your computer:** put `.safetensors` files in a folder called `loras` next to `app.py`, then restart.
 
 ## Hugging Face Space
 
