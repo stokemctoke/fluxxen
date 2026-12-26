@@ -4,7 +4,7 @@ import re
 
 from .models import PROMPT_HELPER
 
-MAX_TOKENS = 170  # about 120 words, which is as much as Schnell reads once styles are added
+MAX_TOKENS = 170  # about 120 words, which leaves room for styles in what Schnell can read
 
 # ZeroGPU time for one prompt, including moving the model to the GPU. A guess until measured.
 SECONDS = 15

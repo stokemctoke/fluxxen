@@ -62,8 +62,7 @@ def create(prompt, session=None, **changes):
     app.begin(session)
     values = dict(
         model_key=DEFAULT_MODEL, aspect=DEFAULT_ASPECT, width=None, height=None, count=1, quality=DEFAULT_QUALITY,
-        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None, enhance=False,
-        enhanced="", enhanced_for="", loras=[],
+        custom_steps=None, styles=[], random_seed=True, seed=None, guidance=None, loras=[],
     )
     *values, slots = (values | changes).values()
     for _ in app.create(session, prompt, *values, *[value for slot in slots for value in slot]):
@@ -250,7 +249,7 @@ def test_stop_fills_as_steps_finish(monkeypatch):
 def test_opening_an_older_image_survives_a_running_batch():
     session = create("one", count=2)
     app.begin(session)
-    job = app.create(session, "two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None, False, "", "")
+    job = app.create(session, "two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 3, DEFAULT_QUALITY, None, [], True, None, None)
     next(job), next(job)
     old = session.items()[-1]
     session.open(old)
@@ -308,7 +307,6 @@ def test_guidance_suits_the_model(model, asked, used):
         dict(model_key="flux1-krea-dev"),
         dict(model_key="flux1-dev", aspect=CUSTOM, width=640, height=960, quality=CUSTOM, custom_steps=33),
         dict(model_key="flux1-schnell"),
-        dict(enhance=True, styles=["Anime"]),
         dict(model_key="flux1-dev", loras=[("me/many", "many_000000500.safetensors", 0.8), ("me/one", None, -1.5)]),
     ],
 )
@@ -377,24 +375,37 @@ def test_trigger_words_are_added_once():
     assert app.add_triggers(prompt, "me/many") == prompt
 
 
-def test_enhanced_prompt_is_used_and_shared_by_the_batch():
-    settings = [item["settings"] for item in create("a cat", enhance=True, count=2, styles=["Anime"]).items()]
-    assert settings[0]["prompt"] == "a cat"
-    assert settings[0]["enhanced_prompt"] == settings[1]["enhanced_prompt"] != ""
-    assert settings[0]["final_prompt"] == apply_styles(settings[0]["enhanced_prompt"], ["Anime"])
+def wave(prompt, rewrite=("", "")):
+    """Click the wand, and return the new prompt and what Undo remembers."""
+    *_, last = app.improve(prompt, rewrite)
+    return last[0].get("value"), last[-1]
 
 
-@pytest.mark.parametrize("written_for, kept", [("a cat", True), ("a dog", False)])
-def test_edited_enhanced_prompt_is_kept_until_the_prompt_changes(written_for, kept):
-    session = create("a cat", enhance=True, enhanced="my edit", enhanced_for=written_for)
-    assert (session.shown()["settings"]["final_prompt"] == "my edit") is kept
-    assert app.preview_prompt("a cat", ["Anime"], True, "my edit", written_for)["value"].count("my edit") == kept
+def test_wand_rewrites_the_visitors_own_words():
+    first, rewrite = wave("a cat")
+    assert first.startswith("a cat, ") and rewrite == ("a cat", first)
+    assert app.undo_improve(rewrite)[0] == "a cat"
+    again, rewrite = wave(first, rewrite)
+    assert again.startswith("a cat, ") and again.count("as the prompt helper") == 1  # not a rewrite of a rewrite
+    assert wave(again + " at sea", rewrite)[1][0] == again + " at sea"  # an edit is the new starting point
 
 
-def test_own_prompt_is_used_when_the_helper_is_off_or_fails(monkeypatch):
-    assert create("a cat", enhanced="other", enhanced_for="a cat").shown()["settings"]["final_prompt"] == "a cat"
+def test_wand_failure_leaves_the_prompt_alone(monkeypatch):
     monkeypatch.setattr(app, "enhance_prompt", lambda *args: "")
-    assert create("a cat", enhance=True).shown()["settings"]["final_prompt"] == "a cat"
+    first, *_, last = app.improve("a cat", ("", ""))
+    assert not first[0]["interactive"] and not first[2]["interactive"]
+    assert last[0]["interactive"] and last[2]["interactive"] and "value" not in last[0]
+
+
+def test_the_slot_being_made_fills_only_while_it_is_on_screen():
+    session = create("one")
+    app.begin(session)
+    job = app.create(session, "two", DEFAULT_MODEL, DEFAULT_ASPECT, None, None, 2, DEFAULT_QUALITY, None, [], True, None, None)
+    next(job), next(job)  # the first of two is done
+    runtime.steps_file(session.job).write_bytes(b"." * 6)
+    assert "nth-child(2) img { --slot: 50.0%" in app.show_progress(session) and "--made: 75.0%" in app.show_progress(session)
+    session.open(session.items()[-1])
+    assert "--slot" not in app.show_progress(session) and "--made: 75.0%" in app.show_progress(session)
 
 
 @pytest.mark.parametrize(

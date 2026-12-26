@@ -32,30 +32,30 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 | M2. Setup panel: models, aspect ratios, image count, quality | Done: tested with both models on the Hugging Face Space |
 | M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
 | M4. LoRAs | Done: tested with three LoRAs at once on the Hugging Face Space |
-| M5. Prompt helper | Built, not yet tested on a GPU |
+| M5. Prompt helper | Working on the Hugging Face Space, in review |
 | M6. Local and rented GPU release | Not started |
 
 ## What works now
 
 - Type a prompt and press **Enter** or **Generate**. **Shift+Enter** adds a new line.
+- The **magic wand** in the prompt box rewrites a short prompt with more detail, using a small language model
+  (Qwen3.5-2B). Edit the result, click again for another version of your own words, or undo it. The model and its
+  instructions are in [config/models.yaml](config/models.yaml).
 - Each image shows its seed, model and time. Click a thumbnail to bring back an earlier one.
 - **Download** gives you a PNG with its settings stored inside.
 - **Stop** ends the job after the step it is on. In a batch, images that are already finished are kept.
-  The button fills with the batch's colour as steps finish.
+  The button and the empty image box fill with the batch's colour as steps finish.
 - **Setup** opens the main choices:
   - **Model:** Schnell (fast), Dev or Krea (both slower, non-commercial licence).
   - **Shape:** square, portrait, landscape, or a custom size up to 2 megapixels.
   - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev and Krea.
     Custom lets you choose up to 12 for Schnell and 60 for the others.
   - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
+  - **Seed and guidance:** fix the seed to repeat an image. Guidance is only for Dev and Krea.
 - **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see
   the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
 - **LoRAs** adds up to three FLUX.1 LoRAs, each with a weight from -2 to 2 (see below). **Remove**
   empties a slot.
-- **Prompt helper** rewrites a short prompt with more detail, using a small language model (Qwen3.5-2B). Switch it
-  on, press Generate, and the new prompt appears for you to edit. It is written once per prompt, unless you press
-  **Write a new version**. The model and its instructions are in [config/models.yaml](config/models.yaml).
-- **Advanced** has the seed, for repeating an image, and guidance, which Dev and Krea use.
 - **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
   [ui/theme.py](ui/theme.py).

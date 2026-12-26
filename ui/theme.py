@@ -1,5 +1,7 @@
 """Colours, fonts and page scripts."""
 
+from urllib.parse import quote
+
 import gradio as gr
 
 BACKGROUND = "#000111"
@@ -49,12 +51,38 @@ theme = gr.themes.Base(
     link_text_color_dark=ACCENT_2,
 )
 
+
+def icon(shapes):
+    """A line drawing as a data address, for use in CSS."""
+    svg = (
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' "
+        f"stroke-linecap='round' stroke-linejoin='round'>{shapes}</svg>"
+    )
+    return f"data:image/svg+xml,{quote(svg)}"
+
+
 css = f"""
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&display=swap');
 .gradio-container {{ width: 100% !important; max-width: 1100px !important; margin: 0 auto !important; }}
 #title h1 {{ font-family: 'Space Grotesk', sans-serif; font-size: 1.1rem; font-weight: 600;
   letter-spacing: .14em; text-transform: uppercase; color: {TEXT}; margin: 0; }}
-#prompt textarea {{ font-size: 1.1rem; line-height: 1.5; }}
+#prompt textarea {{ font-size: 1.1rem; line-height: 1.5; padding-right: 60px; }}
+/* Icons in the corner of the prompt box, with their names as tooltips. */
+#prompt-box {{ position: relative; }}
+#prompt-tools {{ position: absolute; top: 8px; right: 16px; width: 36px !important; min-width: 0 !important; gap: 6px; z-index: 2; }}
+.tool {{ position: relative; width: 36px; min-width: 36px; height: 36px; padding: 0; font-size: 0; overflow: visible;
+  background: {BACKGROUND}; border: 1px solid #4A4A4A; color: {TEXT}; }}
+.tool:hover, .tool:focus-visible {{ color: {ACCENT_2}; border-color: {ACCENT_2}; }}
+.tool::before {{ content: ""; width: 20px; height: 20px; background: currentColor; mask: var(--icon) center / contain no-repeat; }}
+#wand {{ --icon: url("{icon('<path d="M4 20 15 9m-2-2 4 4 2-2-4-4zM19 14v4m-2-2h4M7 3v4M5 5h4"/>')}"); }}
+#undo {{ --icon: url("{icon('<path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1"/>')}"); }}
+.tool::after {{ position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); padding: 4px 10px;
+  border-radius: 4px; background: {BACKGROUND}; color: {TEXT}; font-size: .8rem; white-space: nowrap; pointer-events: none;
+  opacity: 0; }}
+#wand::after {{ content: "Improve prompt" / ""; }}
+#undo::after {{ content: "Undo" / ""; }}
+.tool:hover::after, .tool:focus-visible::after {{ opacity: 1; }}
+.tool.busy {{ opacity: 1; color: {ACCENT_2}; border-color: {ACCENT_2}; animation: fluxxen-wait 1.2s ease-in-out infinite; }}
 #generate, #stop {{ font-family: 'Space Grotesk', sans-serif; letter-spacing: .08em;
   text-transform: uppercase; min-height: 100%; }}
 /* Stop fills with the batch's colour as steps finish. The filled part is a second, dark-on-colour copy of the
@@ -82,19 +110,19 @@ css = f"""
   border-radius: 4px; }}
 #history .thumbnail-item {{ border: {BATCH_BORDER} solid transparent; box-shadow: none; }}
 @keyframes fluxxen-wait {{ 50% {{ opacity: .45; }} }}
-@media (prefers-reduced-motion: reduce) {{ #batch img {{ animation: none !important; }} }}
+@media (prefers-reduced-motion: reduce) {{ #batch img, .tool.busy {{ animation: none !important; }} }}
 #batch-style, #progress-style {{ position: absolute; height: 0; overflow: hidden; }}
 #fluxxen-full {{ position: fixed; inset: 0; z-index: 9999; overflow: auto; display: flex; background: {BACKGROUND}; }}
 #fluxxen-full img {{ margin: auto; max-width: none; flex: none; cursor: zoom-out; }}
 #setup input[type=radio]:checked {{ background-color: {ACCENT_2} !important; border-color: {ACCENT_2} !important; }}
-#setup input[type=number], #advanced input[type=number], #final-prompt textarea, #enhanced textarea {{ background: {BACKGROUND}; }}
+#setup input[type=number], #final-prompt textarea {{ background: {BACKGROUND}; }}
 #setup-note p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {WARNING}; }}
 #loras-note p, .lora-hint p {{ font-size: .85rem; color: {MUTED}; }}
 .lora-hint {{ padding: 0 12px; }}
 .lora-hint:not(:has(p)) {{ display: none; }}
 #loras-panel .wrap:has(> .wrap-inner), #loras-panel input[type=number] {{ background: {BACKGROUND}; }}
 .lora .remove {{ align-self: flex-end; flex: 0 0 auto; border: 1px solid #4A4A4A; }}
-#add-triggers, #write {{ align-self: flex-start; max-width: 260px; border: 1px solid #4A4A4A; }}
+#add-triggers {{ align-self: flex-start; max-width: 260px; border: 1px solid #4A4A4A; }}
 #info {{ align-self: center; }}
 #info p {{ font-family: 'JetBrains Mono', monospace; font-size: .85rem; color: {MUTED}; }}
 #actions {{ gap: 8px; flex-wrap: wrap; }}
@@ -125,14 +153,24 @@ def batch_css(session):
         rules.append(f"#stage {{ --batch: {colour}; --rows: {2 if session.batch.slots > 2 else 1}; }}")
         waiting = f"#batch .gallery-item:nth-child(n+{len(session.batch.items) + 1})"
         rules.append(f"{waiting} {{ pointer-events: none; }}")
-        rules.append(f"{waiting} img {{ animation: fluxxen-wait 1.8s ease-in-out infinite; }}")
+        # An empty slot fills like Stop does, in a softer shade with a bright edge. --slot is how much is done.
+        soft = f"color-mix(in srgb, {colour} 35%, {WAITING})"
+        rules.append(
+            f"{waiting} img {{ animation: fluxxen-wait 1.8s ease-in-out infinite; background: {WAITING} "
+            f"linear-gradient(90deg, {soft} calc(100% - 4px), {colour} calc(100% - 4px)) 0 0 / var(--slot, 0%) 100% no-repeat; "
+            "transition: background-size .3s ease-out; }"
+        )
     if running := session.running():
         rules.append(f"#stop {{ --job: {BATCH_COLOURS[running.colour % len(BATCH_COLOURS)]}; }}")
     return f"<style>{' '.join(rules)}</style>"
 
 
-def progress_css(fraction):
-    """How much of the Stop button is filled."""
+def progress_css(fraction, slot=None):
+    """How much of the Stop button is filled, and of the image being made: its position and how much is done."""
+    if slot and slot[1] > 0:
+        position, done = slot
+        filled = f"#batch .gallery-item:nth-child({position + 1}) img {{ --slot: {min(done, 1):.1%}; animation: none !important; }}"
+        return progress_css(fraction).replace("</style>", f" {filled}</style>")
     return f"<style>#stop {{ --made: {min(fraction, 1):.1%}; }}</style>"
 
 

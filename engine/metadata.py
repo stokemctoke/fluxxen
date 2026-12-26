@@ -15,7 +15,6 @@ def describe(request, copy):
     model = MODELS[request.model]
     return {
         "prompt": request.prompt,
-        "enhanced_prompt": request.enhanced,
         "final_prompt": request.final_prompt,
         "styles": list(request.styles),
         "model": request.model,
