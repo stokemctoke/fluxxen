@@ -20,10 +20,18 @@ models:
 
 A Fooocus inspired clean and minimalist UI for the Flux series of models.
 
-## IN PROGRESS
+**What makes it different**
 
-The first aim of the project is to get T2I working with the original Flux 1 Dev and Schnell models.
-Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natural photos, are in the Setup panel.
+- **Your own LoRAs, found for you.** Give it your Hugging Face token and the FLUX.1 LoRAs on your account appear in
+  a drop-down, private ones included.
+- **It suits your graphics card.** From 12 to 32 GB and up, Fluxxen picks the right copy of the model by itself.
+- **You always see progress.** The Stop button and the empty image fill with colour as each step finishes.
+- **A magic wand for prompts.** It turns a few words into a detailed prompt, and Undo brings yours back.
+
+**Get started:** [Windows](#windows) · [Linux](#linux) · [Vast.ai and RunPod](#rented-gpus-vastai-and-runpod) ·
+[Hugging Face Space](#hugging-face-space)
+
+## Progress
 
 | Milestone | Status |
 |---|---|
@@ -33,7 +41,7 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 | M3. Styles and advanced settings | Done: running on the Hugging Face Space, with FLUX.1 Krea added |
 | M4. LoRAs | Done: tested with three LoRAs at once on the Hugging Face Space |
 | M5. Prompt helper | Working on the Hugging Face Space, in review |
-| M6. Local and rented GPU release | Not started |
+| M6. Local and rented GPU release | In progress: not yet tested on Windows or RunPod |
 
 ## What works now
 
@@ -55,30 +63,62 @@ Schnell is the default. Dev and FLUX.1 Krea, a version of Dev made for more natu
 - **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see
   the final prompt before you generate. To add your own, edit [config/styles.json](config/styles.json).
 - **LoRAs** adds up to three FLUX.1 LoRAs, each with a weight from -2 to 2 (see below). **Remove**
-  empties a slot.
+  empties a slot. With your Hugging Face token, **your own LoRAs are found and listed for you**.
 - **Use seed** copies an image's seed. **Reuse settings** brings back everything used to make it.
 - **History** puts a coloured border round images made together. The colours are `BATCH_COLOURS` in
   [ui/theme.py](ui/theme.py).
 - **Full size** shows the open image at its real size. Otherwise images shrink to fit the window.
 
-## Run it locally
+## Install it on your computer
 
-Simple installers come with M6. For now you need Python 3.12 and [uv](https://docs.astral.sh/uv/):
+You need:
+
+- an **NVIDIA graphics card with 12 GB of memory or more**
+- about **40 GB of free disk space**, and about 14 GB more for each of Dev and Krea
+- 32 GB of normal memory (RAM) is a sensible amount. We haven't measured the least it can run with.
+
+The first start downloads about 23 GB, so it takes a while. After that it starts much faster. You don't need a
+Hugging Face account unless you want your own LoRAs listed.
+
+### Windows
+
+1. Update your NVIDIA driver from [nvidia.com/drivers](https://www.nvidia.com/drivers). Fluxxen needs version 580 or newer.
+2. On this page, choose **Code > Download ZIP**. Right-click the ZIP, choose **Extract All**, and open the new folder.
+3. Double-click **install.bat**. If Windows says it protected your PC, choose **More info > Run anyway**.
+4. When it says Fluxxen is installed, double-click **run.bat**. Your browser opens when it's ready.
+
+To stop Fluxxen, close its black window.
+
+### Linux
+
+You need NVIDIA driver 570 or newer.
 
 ```
-uv venv --python 3.12
-uv pip install -r requirements.txt
-uv run --no-project launch.py
+git clone https://github.com/stokemctoke/fluxxen
+cd fluxxen
+./install.sh
+./run.sh
 ```
 
-Then open http://127.0.0.1:7860. The first start downloads about 23 GB, and needs no Hugging Face token.
-Images are saved in `outputs/`, in a folder for each day.
+### After that
 
-- **GPU:** NVIDIA, 12 GB or more. The app picks a copy of the model and a mode to suit the card (see below).
-- **No GPU:** add `--dry-run` to try the page with placeholder images.
-- **Other options:** `--port`, `--listen`, `--share`, `--copy` (`Q8`, `Q6` or `Q5`), `--lowvram`
-  and `--no-lowvram`. With `--listen` or `--share`, anyone who
-  can reach the page can use your GPU.
+- **Your images** are saved in `outputs/`, in a folder for each day.
+- **To update,** run `git pull` and then the installer again. If you used the ZIP, extract the new one into a new
+  folder, move your `outputs`, `loras` and `hf_token.txt` across, and run the installer. Models aren't downloaded again.
+- **Options** go after the command, such as `run.bat --port 7861` or `./run.sh --port 7861`:
+
+| Option | What it does |
+|---|---|
+| `--port 7861` | Uses a different port |
+| `--listen` | Lets other devices on your network connect |
+| `--share` | Makes a temporary public link |
+| `--password secret` | Asks for this password, with the user name `fluxxen` |
+| `--models-dir D:\models` | Keeps downloaded models in this folder |
+| `--copy Q6` | Chooses the model copy: `Q8`, `Q6` or `Q5` |
+| `--lowvram`, `--no-lowvram` | Turns low-memory mode on or off |
+| `--dry-run` | Shows the page with placeholder images, without downloading models |
+
+With `--listen` or `--share`, anyone who can reach the page can use your GPU, so add a password.
 
 ### What each card uses
 
@@ -96,26 +136,44 @@ Outside ZeroGPU, one model is loaded at a time. The first image after switching 
 use of Dev or Krea downloads it (about 13 GB for Q8). The prompt helper is another 4.6 GB, the first time
 you use it. Larger custom sizes also need more memory than the table shows.
 
-## Run it on Vast.ai
+## Rented GPUs: Vast.ai and RunPod
 
-Works on an RTX 5090 whose driver supports CUDA 12.8. A one-line start comes with M6.
+Choose one NVIDIA GPU with **32 GB** or more for full speed, or 12 GB at least.
 
-1. Make a template with a plain Ubuntu or Vast.ai base image, Jupyter + SSH access and at least **80 GB** of
-   disk. Paste [scripts/vast-setup.sh](scripts/vast-setup.sh) in as the on-start script.
-2. Rent a machine with one NVIDIA GPU (**32 GB** for full speed, 12 GB at least) and a CUDA version of **12.8 or higher**. That
-   version comes from the machine's driver, so choosing a different Docker image doesn't change it.
-3. When setup has finished, start the app from the Jupyter terminal:
+There is a ready-made Docker image: `ghcr.io/stokemctoke/fluxxen:latest`. It keeps models, images and LoRAs in
+`/workspace`, and always asks for a password. Choose your own by setting `FLUXXEN_PASSWORD`, or find the generated one
+in the machine's log. The user name is `fluxxen`.
+
+### RunPod
+
+1. Under **Templates**, make a new one with the image `ghcr.io/stokemctoke/fluxxen:latest`.
+2. Set the **container disk** to 20 GB and the **volume disk** to 60 GB, mounted at `/workspace`.
+3. Under **Expose HTTP ports**, enter `7860`.
+4. Add the environment variable `FLUXXEN_PASSWORD`, and `HF_TOKEN` if you want your own LoRAs listed. Use a RunPod
+   secret for the token.
+5. Deploy it on a machine with CUDA 12.8 or higher. When the log shows `Running on local URL`, choose
+   **Connect > HTTP 7860**.
+
+### Vast.ai
+
+1. Make a template with the image `ghcr.io/stokemctoke/fluxxen:latest`, launch mode **Docker entrypoint**, and at
+   least **80 GB** of disk.
+2. Under **Docker options**, add `-p 7860:7860 -e FLUXXEN_PASSWORD=your-password`, and `-e HF_TOKEN=...` for your own LoRAs.
+3. Rent a machine with a CUDA version of **12.8 or higher**. That comes from the machine's driver, so a different image
+   doesn't change it.
+4. When the log shows `Running on local URL`, open the address next to port 7860 in the machine's **IP & ports** list.
+
+This address isn't encrypted, so use a password you don't use anywhere else.
+
+**With Jupyter or SSH instead:** use a plain Ubuntu or Vast.ai base image and paste
+[scripts/vast-setup.sh](scripts/vast-setup.sh) in as the on-start script. Then run this in the terminal and open the
+`.gradio.live` link it prints:
 
 ```
-cd /workspace/fluxxen && ~/.local/bin/uv run --no-project launch.py --share
+cd /workspace/fluxxen && .venv/bin/python launch.py --share --password your-password
 ```
 
-4. Open the `.gradio.live` link it prints. The link has no password and passes through Gradio's servers, so
-   don't share it.
-5. Download any images you want to keep, then destroy the instance. A stopped one still charges for storage.
-
-To avoid the public link, leave out `--share`. Then run Vast.ai's SSH command **on your own computer** with
-`-L 7860:127.0.0.1:7860` added to the end, and open http://127.0.0.1:7860.
+Download the images you want to keep before you destroy a machine. A stopped one still charges for storage.
 
 ## LoRAs
 
@@ -123,9 +181,17 @@ LoRAs made for FLUX.1 Dev, Schnell or Krea work with all three models, though th
 made for. Type `owner/name` or paste a Hugging Face link. If a repo holds several files, Fluxxen picks the finished
 one and lets you choose another. LoRAs that don't fit the model are refused.
 
-- **Your own private LoRAs** need a Hugging Face token with **read** access, given as `HF_TOKEN`. They then appear
-  in the list. On a Space, add it under **Settings > Variables and secrets** as a **secret**. Elsewhere, set it
-  before starting the app: `export HF_TOKEN=...`
+- **Your own LoRAs, listed for you.** Give Fluxxen your Hugging Face token and it finds the FLUX.1 LoRAs on your
+  account, private ones included, and puts them in the drop-down. There is no list to keep. Only the names are
+  fetched at startup: a LoRA is downloaded the first time you use it.
+  - A LoRA is listed if its model page names FLUX.1 Dev, Schnell or Krea as the base model. If one is missing, type
+    its `owner/name`. Restart Fluxxen to list new ones.
+- **To add your token,** create one with **read** access at
+  [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).
+  - **On your computer:** save it in a text file called `hf_token.txt` next to `app.py`, then restart. Git ignores
+    this file. Keep it private.
+  - **On a Space:** add it under **Settings > Variables and secrets** as a **secret** called `HF_TOKEN`.
+  - **On a rented GPU:** set the environment variable `HF_TOKEN`.
 - **Anyone who can open the page can use and see the names of your private LoRAs** while the token is set. A public
   Space ignores the token for this reason, but `--share` and `--listen` do not.
 - **Files on your computer:** put `.safetensors` files in a folder called `loras` next to `app.py`, then restart.
@@ -135,6 +201,10 @@ one and lets you choose another. LoRAs that don't fit the model are refused.
 Runs on ZeroGPU in normal mode, with Q6 copies so that Schnell, Dev and Krea all fit on the GPU together.
 With the Q8 copies used before, a Schnell image took between 6 and 24 seconds, with the first run the slowest.
 That includes waiting for a GPU, so it varies.
+
+To run your own, duplicate the Space or upload these files to a new Gradio Space with **ZeroGPU** hardware. To have
+GitHub update it whenever `master` changes, add a repository secret called `HF_TOKEN` with write access to the Space,
+and a repository variable called `HF_SPACE` with its `owner/name`.
 
 Never accept the "Update Gradio" prompt. It changes `sdk_version`, which must match `requirements.txt`.
 

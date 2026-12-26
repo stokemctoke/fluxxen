@@ -81,6 +81,7 @@ def enhance_prompt(prompt, sources):
     if not text:
         gr.Warning("The prompt helper didn't work this time, so your prompt is unchanged.")
         return ""
+    text = prompt_helper.drop_unwanted(text, prompt) or prompt
     return prompt_helper.keep_words(text, prompt, trigger_words(sources))
 
 

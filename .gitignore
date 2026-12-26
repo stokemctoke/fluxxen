@@ -12,3 +12,6 @@ __pycache__/
 
 # YOUR OWN LORAS
 /loras/
+
+# YOUR HUGGING FACE TOKEN
+/hf_token.txt

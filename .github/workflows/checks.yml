@@ -1,0 +1,40 @@
+name: Checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./install.sh
+        env:
+          FLUXXEN_TORCH: cpu
+      - run: |
+          ~/.local/bin/uv pip install --python .venv/bin/python pytest
+          .venv/bin/python -m pytest -q tests
+
+  # The real Windows installer, on a computer without a GPU. The page then starts with placeholder images.
+  windows:
+    runs-on: windows-latest
+    env:
+      FLUXXEN_TORCH: cu130
+      FLUXXEN_NO_PAUSE: 1
+    steps:
+      - uses: actions/checkout@v5
+      - run: .\install.bat
+        shell: cmd
+      - shell: pwsh
+        run: |
+          $app = Start-Process cmd -ArgumentList '/c run.bat --dry-run > app.log 2>&1' -PassThru
+          foreach ($try in 1..60) {
+            try { $page = Invoke-WebRequest http://127.0.0.1:7860 -UseBasicParsing; break } catch { Start-Sleep 2 }
+          }
+          Get-Content app.log
+          if ($page.StatusCode -ne 200) { exit 1 }
+          .venv\Scripts\python.exe -c "import torch; assert torch.__version__.endswith('cu130'), torch.__version__"

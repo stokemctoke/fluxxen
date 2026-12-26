@@ -1,0 +1,47 @@
+# Whenever master changes: update the Hugging Face Space and the Docker image.
+name: Publish
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  space:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}  # needs write access to the Space
+      SPACE: ${{ vars.HF_SPACE }}  # such as owner/name
+    steps:
+      - uses: actions/checkout@v5
+      - name: Upload to the Space
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$SPACE" ]; then
+            echo "::notice::Skipped. Set the HF_TOKEN secret and the HF_SPACE variable to update a Space from here."
+            exit 0
+          fi
+          mkdir ../space
+          git archive HEAD | tar -x -C ../space --exclude='spikes*' --exclude='.github*'
+          pipx run --spec huggingface-hub==2.8.0 hf upload "$SPACE" ../space . --repo-type space \
+            --commit-message "Update from GitHub ${GITHUB_SHA::7}"
+
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make room for a large image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Build and push
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$image:latest" -t "$image:${GITHUB_SHA::7}" .
+          docker push --all-tags "$image"

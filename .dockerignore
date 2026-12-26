@@ -1,0 +1,11 @@
+# Only what the app needs. This also keeps tokens and private files out of the image.
+*
+!app.py
+!launch.py
+!runtime.py
+!requirements.txt
+!config
+!engine
+!ui
+!scripts
+**/__pycache__

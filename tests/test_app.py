@@ -16,6 +16,7 @@ from PIL import Image
 import app
 import launch
 import runtime
+from scripts import install_packages
 from engine import loras, prompt_helper
 from engine.generate import MAX_SEED, GenerationRequest, estimate_seconds
 from engine.metadata import read_png
@@ -422,6 +423,15 @@ def test_helper_replies_are_tidied(raw, clean):
     assert prompt_helper.tidy(raw) == clean
 
 
+def test_unwanted_sentences_are_removed():
+    drop = prompt_helper.drop_unwanted
+    text = 'A singer on stage. Text "ELECTRO VOTER" appears across her chest. The light is blue.'
+    assert drop(text, "a singer") == "A singer on stage. The light is blue."
+    assert drop(text, 'a singer, "electro voter" on her shirt') == text
+    assert drop("A singer. No text appears anywhere. There are no other people. Northern light.", "a singer") == "A singer. Northern light."
+    assert drop('A sign reads "OPEN LATE." It glows.', 'a sign saying "open late"') == 'A sign reads "OPEN LATE." It glows.'
+
+
 def test_lost_trigger_words_are_put_back():
     keep = prompt_helper.keep_words
     assert keep("A knight.", "M4NY, a knight", ["M4NY", "xyz"]) == "M4NY, A knight."
@@ -436,3 +446,41 @@ def test_loras_reserve_more_gpu_time():
 def test_the_page_recovers_after_an_error():
     after = [d for d in app.demo.fns.values() if d.fn is not None and d.fn.__name__ == "finish"]
     assert {(d.trigger_only_on_success, d.trigger_only_on_failure) for d in after} == {(True, False), (False, True)}
+
+
+@pytest.mark.parametrize("driver, windows, expected", [(595, True, "cu130"), (580, False, "cu130"), (570, False, "cu129")])
+def test_installer_picks_a_pytorch_the_driver_can_run(driver, windows, expected):
+    assert install_packages.choose_backend(driver, windows) == expected
+
+
+@pytest.mark.parametrize("driver, windows", [(576, True), (565, False)])
+def test_installer_explains_an_old_driver(driver, windows):
+    with pytest.raises(SystemExit, match="too old"):
+        install_packages.choose_backend(driver, windows)
+
+
+@pytest.mark.parametrize("output, expected", [("591.44, 16311\n", (591, 15.9)), ("570.86.10, 24576\n591.44, 8192\n", (570, 24.0)), ("No devices were found\n", None)])
+def test_installer_reads_the_card(monkeypatch, output, expected):
+    monkeypatch.setattr(install_packages.shutil, "which", lambda name: name)
+    monkeypatch.setattr(install_packages.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=output))
+    found = install_packages.find_gpu()
+    assert found == expected or (found[0], round(found[1], 1)) == expected
+
+
+def test_installer_leaves_the_cuda_packages_to_uv():
+    names = [line.split("==")[0] for line in install_packages.packages()]
+    assert "torch" in names and "diffusers" in names
+    assert not any(name.startswith(("nvidia-", "cuda-", "triton")) for name in names)
+
+
+def test_token_file_is_used_unless_the_variable_is_set(tmp_path, monkeypatch):
+    monkeypatch.setattr(launch, "TOKEN_FILE", tmp_path / "hf_token.txt")
+    monkeypatch.setenv("HF_TOKEN", "")
+    launch.read_token()
+    assert not os.environ["HF_TOKEN"]
+    launch.TOKEN_FILE.write_text("\ufeffhf_file\r\n", encoding="utf-8")  # as Notepad may save it
+    launch.read_token()
+    assert os.environ["HF_TOKEN"] == "hf_file"
+    monkeypatch.setenv("HF_TOKEN", "hf_variable")
+    launch.read_token()
+    assert os.environ["HF_TOKEN"] == "hf_variable"

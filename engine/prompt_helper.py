@@ -59,6 +59,20 @@ def tidy(text):
     return text
 
 
+def drop_unwanted(enhanced, prompt):
+    """Remove sentences that put words in the picture which the visitor didn't ask for, or list what isn't there.
+
+    FLUX doesn't understand "no", so naming something absent can make it appear.
+    """
+    sentences = re.split(r"(?<=[.!?])\s+|(?<=[.!?][\"”])\s+", enhanced)
+    asked = [
+        sentence for sentence in sentences
+        if not re.match(r"(no|there (is|are) no)\b", sentence, flags=re.I)
+        and all(words.strip(" .,!?").lower() in prompt.lower() for words in re.findall(r"[\"“]([^\"“”]+)[\"”]", sentence))
+    ]
+    return " ".join(asked)
+
+
 def keep_words(enhanced, prompt, words):
     """Put back any LoRA trigger words that were in the prompt but got lost."""
     for word in reversed(words):
