@@ -17,6 +17,7 @@ class Batch:
     steps: int = 0  # for each image
     items: list = field(default_factory=list)
     running: bool = True
+    zip: str | None = None  # all its images in one file, once made
 
     @property
     def waiting(self):

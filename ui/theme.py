@@ -23,6 +23,7 @@ BATCH_COLOURS = [
     "#FF3864",  # neon red
 ]
 BATCH_BORDER = "2px"
+THUMBNAIL_BORDER = "4px"  # wider, so that groups stand out at a small size
 
 theme = gr.themes.Base(
     font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"],
@@ -108,7 +109,7 @@ css = f"""
 #batch .thumbnail-item img {{ width: auto; height: auto; max-width: 100%; object-fit: contain;
   max-height: calc(var(--tallest) / var(--rows, 1)); border: {BATCH_BORDER} solid var(--batch, transparent);
   border-radius: 4px; }}
-#history .thumbnail-item {{ border: {BATCH_BORDER} solid transparent; box-shadow: none; }}
+#history .thumbnail-item {{ border: {THUMBNAIL_BORDER} solid transparent; box-shadow: none; }}
 @keyframes fluxxen-wait {{ 50% {{ opacity: .45; }} }}
 @media (prefers-reduced-motion: reduce) {{ #batch img, .tool.busy {{ animation: none !important; }} }}
 #batch-style, #progress-style {{ position: absolute; height: 0; overflow: hidden; }}
@@ -175,7 +176,7 @@ def progress_css(fraction, slot=None):
 
 
 # Dark mode keeps the palette the same everywhere, including when the app is embedded.
-# Gradio's own multi-line boxes submit on Shift+Enter; this swaps it round.
+# Enter adds a line to the prompt. Shift+Enter, or Ctrl or Cmd with Enter, generates.
 head = """
 <script>
 (() => {
@@ -188,8 +189,8 @@ head = """
   document.documentElement.style.setProperty("--screen-height", `${window.screen.availHeight}px`);
   const onEnter = (event) => {
     if (event.key !== "Enter" || event.isComposing || !event.target.closest?.("#prompt")) return;
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) return;
     event.stopImmediatePropagation();
-    if (event.shiftKey) return;
     event.preventDefault();
     if (event.type === "keydown" && !event.repeat) document.querySelector("#generate")?.click();
   };

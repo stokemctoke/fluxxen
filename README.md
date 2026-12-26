@@ -28,6 +28,8 @@ A Fooocus inspired clean and minimalist UI for the Flux series of models.
 - **You always see progress.** The Stop button and the empty image fill with colour as each step finishes.
 - **A magic wand for prompts.** It turns a few words into a detailed prompt, and Undo brings yours back.
 
+**Try it first:** [Fluxxen on Hugging Face Spaces](https://huggingface.co/spaces/stokemctoke/fluxxen)
+
 **Get started:** [Windows](#windows) · [Linux](#linux) · [Vast.ai and RunPod](#rented-gpus-vastai-and-runpod) ·
 [Hugging Face Space](#hugging-face-space)
 
@@ -45,19 +47,19 @@ A Fooocus inspired clean and minimalist UI for the Flux series of models.
 
 ## What works now
 
-- Type a prompt and press **Enter** or **Generate**. **Shift+Enter** adds a new line.
+- Type a prompt and press **Shift+Enter** or **Generate**. **Enter** adds a new line.
 - The **magic wand** in the prompt box rewrites a short prompt with more detail, using a small language model
   (Qwen3.5-2B). Edit the result, click again for another version of your own words, or undo it. The model and its
   instructions are in [config/models.yaml](config/models.yaml).
 - Each image shows its seed, model and time. Click a thumbnail to bring back an earlier one.
-- **Download** gives you a PNG with its settings stored inside.
+- **Download** gives you a PNG with its settings stored inside. **Download batch** puts a whole batch in one .zip file.
 - **Stop** ends the job after the step it is on. In a batch, images that are already finished are kept.
   The button and the empty image box fill with the batch's colour as steps finish.
 - **Setup** opens the main choices:
   - **Model:** Schnell (fast), Dev or Krea (both slower, non-commercial licence).
-  - **Shape:** square, portrait, landscape, or a custom size up to 2 megapixels.
-  - **Quality:** Speed, Balanced or Quality. That is 2, 4 or 8 steps for Schnell and 20, 28 or 50 for Dev and Krea.
-    Custom lets you choose up to 12 for Schnell and 60 for the others.
+  - **Aspect Ratio:** square, portrait, landscape, or a custom size up to 2 megapixels.
+  - **Steps:** Speed, Balanced, Quality or Custom. The first three are 2, 4 and 8 steps for Schnell, and 20, 28 and 50
+    for Dev and Krea. Custom goes up to 12 for Schnell and 60 for the others.
   - **Images:** 1 to 4. A batch fills a grid one image at a time, each with its own seed. Click one to open it.
   - **Seed and guidance:** fix the seed to repeat an image. Guidance is only for Dev and Krea.
 - **Styles** adds a look to your prompt, such as Cinematic or Watercolour. Choose several to combine them, and see

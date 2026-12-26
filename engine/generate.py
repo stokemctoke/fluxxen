@@ -78,13 +78,16 @@ def generate(request, manager, stop_file=None, steps_file=None):
             check()
             pipe = manager.ensure(request.model)
             manager.use_loras(request.loras)
+            max_length = MODELS[request.model].max_sequence_length
+            encoded = manager.encode(request.final_prompt, max_length, request.loras)
+            check()
             return pipe(
-                request.final_prompt,
+                **encoded,
                 width=request.width,
                 height=request.height,
                 num_inference_steps=request.steps,
                 guidance_scale=request.guidance,
-                max_sequence_length=MODELS[request.model].max_sequence_length,
+                max_sequence_length=max_length,
                 generator=torch.Generator("cpu").manual_seed(request.seed),
                 callback_on_step_end=check,
             ).images[0]

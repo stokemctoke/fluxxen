@@ -22,6 +22,7 @@ class PipelineManager:
         self.pipe = None
         self.transformers = {}
         self.loras = []  # files loaded into the current transformer
+        self.encoded = (None, None)  # the last prompt read, and what the text encoders made of it
         # Off ZeroGPU everyone shares this pipeline, so only one thread may use it at a time.
         self.lock = RLock()
 
@@ -87,6 +88,23 @@ class PipelineManager:
                     self._place()
             if loras:
                 self.pipe.set_adapters([f"lora{number}" for number in range(len(loras))], [lora.weight for lora in loras])
+
+    def encode(self, prompt, max_length, loras=()):
+        """What the text encoders make of a prompt, for the pipeline to use in place of the text.
+
+        The last one is kept, because every image of a batch has the same prompt. In low-memory mode this saves
+        moving the text encoders to the GPU and back for each image.
+        """
+        import torch
+
+        with self.lock:
+            # LoRAs count, because some of them change a text encoder too.
+            key = (prompt, max_length, tuple((lora.path, lora.weight) for lora in loras))
+            if self.encoded[0] != key:
+                with torch.no_grad():
+                    embeds, pooled, _ = self.pipe.encode_prompt(prompt, max_sequence_length=max_length)
+                self.encoded = key, {"prompt_embeds": embeds, "pooled_prompt_embeds": pooled}
+            return self.encoded[1]
 
     def release(self):
         """After an interrupted image, move offloaded parts back off the GPU."""

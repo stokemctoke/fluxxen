@@ -4,6 +4,7 @@ import os
 import re
 import socket
 import sys
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -315,7 +316,7 @@ def test_reuse_settings_makes_the_same_image(choices):
     session = create("a cat", **choices)
     original = session.items()[-1]
     session.open(original)
-    values = [v.get("value") if isinstance(v, dict) else v for v in app.reuse_settings(session)]
+    values = [v.get("value") if isinstance(v, dict) else v for v in app.reuse_settings(session)][:-1]
     app.begin(session)
     list(app.create(session, *values))
     app.finish(session)
@@ -371,9 +372,43 @@ def test_lora_details_are_shown():
 
 
 def test_trigger_words_are_added_once():
-    prompt = app.add_triggers("a cat", "me/many", None, "me/one")
-    assert prompt == "M4NY, a cat"
-    assert app.add_triggers(prompt, "me/many") == prompt
+    prompt, added = app.add_triggers("a cat", [], "me/many", None, "me/one")
+    assert (prompt, added) == ("M4NY, a cat", ["M4NY"])
+    assert app.add_triggers(prompt, added, "me/many") == (prompt, added)
+
+
+@pytest.mark.parametrize(
+    "prompt, left",
+    [("M4NY, a cat", "a cat"), ("M4NY", ""), ("OTHER, M4NY, a cat", "OTHER, a cat"), ("a cat, M4NY", "a cat")],
+)
+def test_added_trigger_words_leave_with_their_lora(prompt, left):
+    assert app.drop_triggers(prompt, ["M4NY"], None, "me/one") == (left, [])
+
+
+def test_other_trigger_words_stay():
+    skip = app.gr.skip()
+    assert app.drop_triggers("M4NY, a cat", [], None) == (skip, skip)  # typed, not added by the button
+    assert app.drop_triggers("M4NY, a cat", ["M4NY"], "me/many", None) == (skip, skip)  # still in use
+    assert app.drop_triggers("a M4NY cat", ["M4NY"], None) == (skip, [])  # part of a sentence by now
+
+
+def test_steps_left_over_from_another_model_are_not_an_error():
+    slider = app.gr.Slider(1, 12)
+    assert (slider.preprocess(28), slider.preprocess(5)) == (12, 5)
+
+
+def test_steps_show_their_number():
+    assert app.step_choices("flux1-dev") == [("Speed (20)", "Speed"), ("Balanced (28)", "Balanced"), ("Quality (50)", "Quality"), CUSTOM]
+
+
+def test_a_batch_downloads_as_one_file():
+    session = create("a cat", count=3)
+    with zipfile.ZipFile(session.batch.zip) as file:
+        assert file.testzip() is None
+        assert file.namelist() == [Path(item["path"]).name for item in session.items()]
+    assert create("a cat").batch.zip is None
+    session.batch.running = True
+    assert app.batch_zip(session.batch) is None
 
 
 def wave(prompt, rewrite=("", "")):
